@@ -1,0 +1,25 @@
+# Lab_R 2.0 — Eseguire nel WebR reale dopo la pubblicazione.
+# Non parte automaticamente. Usa soltanto dati dimostrativi e codice fidato.
+cat(R.version.string, "\n")
+stopifnot(isTRUE(all.equal(mean(c(12, 15, 18, 21, 24)), 18)))
+set.seed(42)
+d <- data.frame(x=1:5, y=2*(1:5)+1)
+stopifnot(isTRUE(all.equal(unname(coef(lm(y~x, data=d))), c(1,2))))
+write.csv(d, "test-lab-r.csv", row.names=FALSE)
+stopifnot(isTRUE(all.equal(read.csv("test-lab-r.csv"), d)))
+plot(d$x,d$y,pch=19,main="Smoke test WebR")
+saveRDS(d,"test-lab-r.rds")
+stopifnot(identical(readRDS("test-lab-r.rds"),d))
+cat("PASS — R base, lm, CSV, RDS\n")
+print(sessionInfo())
+# Test pacchetti opzionali (eseguire su connessione di prova; modifica la libreria locale).
+# Decommentare soltanto i pacchetti necessari. Non equivale a test completo di CRAN.
+# install.packages("ggplot2"); library(ggplot2)
+# print(ggplot(d, aes(x, y)) + geom_point())
+# install.packages("dplyr"); stopifnot(nrow(dplyr::filter(d, x > 2)) == 3)
+# install.packages("readxl"); install.packages("writexl")
+# writexl::write_xlsx(d, "test-lab-r.xlsx"); stopifnot(nrow(readxl::read_excel("test-lab-r.xlsx"))==5)
+# install.packages("sf"); stopifnot(nrow(sf::st_as_sf(d, coords=c("x","y")))==5)
+# install.packages("terra"); stopifnot(terra::ncell(terra::rast(nrows=2,ncols=3))==6)
+# install.packages("gstat"); print(gstat::variogram(y~1, locations=~x+y, data=d))
+# install.packages("randomForest"); print(randomForest::randomForest(x=d["x"], y=d$y, ntree=10))
