@@ -1,0 +1,32 @@
+/* Workbench controls inherit the original GeoStat Lab palette and typography. */
+.tool-menu {margin:0;padding:0;border:0;position:relative}
+.tool-menu>summary {padding:10px 12px;border:1px solid var(--line);font-size:.875rem}
+.tool-menu[open]>.inline-tools {padding:12px;border:1px solid var(--line);background:var(--surface);max-width:660px}
+.project-strip>.tool-menu {flex:0 1 auto}
+.preferences .security-strip {padding:12px 0;margin-bottom:12px}
+.workspace-divider {display:none}
+dialog {color:var(--ink);background:var(--surface);border:1px solid var(--line);border-top:2px solid var(--gold);padding:20px;width:min(760px,94vw);max-height:88vh;overflow:auto}
+dialog::backdrop {background:#020814c9}
+dialog input {width:100%;margin:12px 0}
+dialog h2 {font-size:1.15rem;margin:0}
+#command-results {max-height:55vh;overflow:auto}
+#command-results button {text-align:left}
+#plot-dialog {width:min(1200px,96vw)}
+#plot-large img {display:block;max-width:100%;height:auto;margin:auto;background:white}
+.cell-figures {display:grid;gap:12px;margin:12px 0}
+.cell-figures img {max-width:100%;height:auto;background:white;border:1px solid var(--line)}
+.cell-figures figcaption {color:var(--muted);font-size:.875rem}
+.cell-stale {color:var(--gold);font-size:.875rem}
+#syntax-message {margin:0;padding:8px 12px;border-left:3px solid var(--gold)}
+#viewer-content th small {display:block;color:var(--muted);font-weight:normal;max-width:200px;overflow:hidden;text-overflow:ellipsis}
+#viewer-content {max-height:60vh}
+.folder-tree {padding:0 0 0 10px;margin:4px 0;border:0;border-left:1px solid var(--line)}
+.folder-tree>summary {padding:5px 0;overflow-wrap:anywhere;font-size:.875rem}
+.folder-tree button {display:block;width:100%;text-align:left}
+@media(min-width:1180px){
+ body:not([data-layout=tablet]):not([data-focus=editor]):not([data-focus=results]) .workbench-grid {grid-template-columns:175px minmax(0,var(--editor-share,57fr)) 10px minmax(0,var(--results-share,43fr));grid-template-areas:'explorer source divider inspector' 'explorer console divider inspector'}
+ body:not([data-layout=tablet]):not([data-focus=editor]):not([data-focus=results]) .workspace-divider {display:block;grid-area:divider;align-self:stretch;cursor:col-resize;touch-action:none;background:var(--line);border-inline:4px solid var(--surface)}
+ .workspace-divider:focus-visible {outline:2px solid var(--gold);outline-offset:-2px}
+ .tool-menu[open]>.inline-tools {position:absolute;z-index:5;top:100%;left:0;width:min(620px,80vw);box-shadow:0 12px 24px #0008}
+}
+@media print {dialog,.workspace-divider,.cell-stale {display:none!important}.cell-figures img{max-height:700px;object-fit:contain}.cell-figures{break-inside:avoid}}

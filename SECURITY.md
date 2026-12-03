@@ -1,6 +1,6 @@
 # Politica di sicurezza — Lab_R
 
-Versione sottoposta a verifica locale: 2.0.1. I risultati aggiornati sono in `tests/REPORT.md`. Non è un servizio di esecuzione remota né una sandbox per contenuti non fidati. È un ambiente didattico per script e pacchetti scelti consapevolmente dagli studenti; non impiegarlo per dati sensibili o come servizio multi-tenant isolato.
+Versione sottoposta a verifica locale: 2.0.2. I risultati aggiornati sono in `tests/REPORT.md`. Non è un servizio di esecuzione remota né una sandbox per contenuti non fidati. È un ambiente didattico per script e pacchetti scelti consapevolmente dagli studenti; non impiegarlo per dati sensibili o come servizio multi-tenant isolato.
 
 ## Segnalazioni
 

@@ -103,6 +103,7 @@ def main():
         page.reload()
         expect(page.locator('#run-all')).to_be_enabled(timeout=120000)
         assert page.evaluate('Boolean(navigator.serviceWorker.controller)')
+        page.get_by_text('Script e progetto', exact=True).click()
         page.locator('#purge-data').click()
         expect(status).to_contain_text('cancellati', timeout=20000)
         assert page.evaluate('caches.keys()') == []

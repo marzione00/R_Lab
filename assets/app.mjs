@@ -1,3 +1,4 @@
+import {completionContext,completionExpression,completionText,searchScripts,dataPageExpression,parseDataPage,dataExportExpression,MAX_NOTEBOOK_IMAGES} from './workspace.mjs';
 import {ROOT,BASE,VERSION,MAX_FILE,MAX_PROJECT,EXAMPLES,rQuote,validPath,safeFilename,scriptName,packageNames,selectedCode,tokenize} from './core.mjs';
 import {makeZip,readZip} from './zip.mjs';
 import {getLocal,setLocal,setBatch,stopStorage,purgeStorage,STATE_KEY,PURGE_KEY} from './storage.mjs';
@@ -7,16 +8,40 @@ const $=id=>document.getElementById(id), editor=$('editor'), name=$('script-name
 const enc=new TextEncoder(),dec=new TextDecoder();
 const manifestPath=MANIFEST,workspacePath=WORKSPACE;
 let purging=false,initialized=false,sessionOnly=false,watchTimer=null,logChars=0,plotPixels=0;
+let notebookRunning=false,pendingSaves=0;
+const saveFailures=new Map(),saveAttempts=new Map();
 try{sessionOnly=sessionStorage.getItem('lab-r-session-only')==='1';}catch{}
 // Do not initialize a framed laboratory; HTTP frame-ancestors is still required for robust protection.
 if(window.top!==window.self){document.body.replaceChildren(document.createTextNode('Lab_R: apri il laboratorio direttamente, non dentro un iframe.'));throw new Error('Lab_R non consente l’esecuzione in iframe.');}
 let r=null, ready=false,busy=false,starting=false,filesReady=false,previewUrl=null,downloadUrl=null,localFiles=new Map(),restoredPackages=[],installed=[],basePackages=new Set(),plots=[],plotIndex=-1,history=[],historyIndex=0,autosaveTimer,saveQueue=Promise.resolve(),activeTab='console';
 const errText=e=>e instanceof Error?e.message:String(e);
-function status(s,error=false){$('status').textContent=boundedText(s,4000);$('status').dataset.error=String(error);}
+function status(s,error=false) {
+  if (!error && !purging && saveFailures.size) {
+    s = 'Modifiche non salvate nel browser: esporta il progetto. ' + s;
+    error = true;
+  }
+  $('status').textContent=boundedText(s,4000);
+  $('status').dataset.error=String(error);
+}
 function log(text,type='stdout'){if(purging)return;const out=$('console-output'),p=document.createElement('div');const kind=['stdout','stderr','error','warning','message','info','command'].includes(type)?type:'stdout';p.className='log-line log-'+kind;p.textContent=boundedText(text);out.append(p);logChars+=p.textContent.length;while(out.children.length>MAX_LOG_ROWS||logChars>MAX_OUTPUT){logChars-=out.firstChild.textContent.length;out.firstChild.remove();}out.scrollTop=out.scrollHeight;}
 function startWatch(label){clearTimeout(watchTimer);$('watchdog').hidden=true;watchTimer=setTimeout(()=>{if(!purging&&(busy||starting)){$('watchdog').textContent=label+' dura da oltre 60 secondi. Attendi oppure usa Reset sessione per terminare il runtime ricaricando la pagina. Gli oggetti non esportati andranno persi.';$('watchdog').hidden=false;}},WARN_MS);}
 function stopWatch(){clearTimeout(watchTimer);$('watchdog').hidden=true;}
-function ui(){document.querySelectorAll('[data-ready]').forEach(x=>x.disabled=purging||!ready||busy||starting);document.querySelectorAll('[data-file]').forEach(x=>x.disabled=purging||!filesReady||busy||starting);$('engine').textContent=purging?'SESSIONE CHIUSA':starting?'AVVIO WEBR':busy?'R / IN ESECUZIONE':ready?'● R / ATTIVO':'R / NON ATTIVO';$('retry').hidden=purging||ready||starting; $('reinstall-packages').disabled=purging||!ready||busy||!restoredPackages.length;$('purge-data').disabled=!initialized||purging;$('session-only').disabled=!initialized||purging;$('reset').disabled=purging;$('project-select').disabled=purging||busy||starting;}
+function notebookStructureLocked() {
+  return purging || busy || starting || projectChanging || notebookRunning;
+}
+function ui() {
+  const locked = notebookStructureLocked();
+  document.querySelectorAll('[data-ready]').forEach(x=>x.disabled=locked||!ready||x.dataset.unavailable==='true');
+  document.querySelectorAll('[data-file]').forEach(x=>x.disabled=locked||!filesReady);
+  document.querySelectorAll('[data-notebook-edit]').forEach(x=>x.disabled=locked);
+  for (const id of ['add-text-cell','add-r-cell','project-select','project-new','project-duplicate','project-rename','project-delete']) $(id).disabled=locked;
+  $('engine').textContent=purging?'SESSIONE CHIUSA':starting?'AVVIO WEBR':busy||notebookRunning?'R / IN ESECUZIONE':ready?'● R / ATTIVO':'R / NON ATTIVO';
+  $('retry').hidden=purging||ready||starting;
+  $('reinstall-packages').disabled=locked||!ready||!restoredPackages.length;
+  $('purge-data').disabled=!initialized||purging;
+  $('session-only').disabled=!initialized||purging||projectChanging;
+  $('reset').disabled=purging;
+}
 function showTab(tab){activeTab=tab;for(const t of $('tabs').querySelectorAll('[role=tab]')){const active=t.id==='tab-'+tab;t.setAttribute('aria-selected',String(active));t.tabIndex=active?0:-1;const panel=$(t.getAttribute('aria-controls'));panel.hidden=!active&&!panel.classList.contains('desktop-console');}}
 $('tabs').addEventListener('click',e=>{const t=e.target.closest('[role=tab]');if(t)showTab(t.id.slice(4));});$('tabs').addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const tabs=[...$('tabs').querySelectorAll('[role=tab]')],i=tabs.findIndex(t=>t.id==='tab-'+activeTab),n=e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;showTab(tabs[n].id.slice(4));tabs[n].focus();});
 function button(label,fn,requiresR=true){const b=document.createElement('button');b.type='button';b.textContent=label;if(requiresR){b.dataset.ready='';b.disabled=!ready||busy;}b.addEventListener('click',fn);return b;}
@@ -30,9 +55,64 @@ function cursor(){const s=editor.value.slice(0,editor.selectionStart),lines=s.sp
 function renderEditor(){const pre=$('highlight'),parts=document.createDocumentFragment();const code=editor.value;for(const [cls,t] of (code.length>50000?[['',code]]:tokenize(code))){if(cls){const span=document.createElement('span');span.className='r-'+cls;span.textContent=t;parts.append(span);}else parts.append(document.createTextNode(t));}parts.append(document.createTextNode('\n'));pre.replaceChildren(parts);$('line-numbers').textContent=editor.value.split('\n').map((_,i)=>String(i+1).padStart(2,'0')).join('\n')+'\n';syncScroll();cursor();}
 function writeEmergency(snapshot){if(purging||sessionOnly||projectChanging)return;try{localStorage.setItem(STATE_KEY,JSON.stringify({project:activeProject,state:snapshot}));}catch{}}
 function snapshotState(){return checkedState({name:scriptName(name.value),code:editor.value,packages:restoredPackages});}
-function persistState(){clearTimeout(autosaveTimer);if(purging||sessionOnly)return Promise.resolve();let snapshot;try{snapshot=snapshotState();}catch(e){$('autosave').textContent=errText(e);return Promise.resolve();}writeEmergency(snapshot);saveQueue=saveQueue.catch(()=>{}).then(()=>{if(!purging&&!sessionOnly)return setLocal('state',snapshot);}).then(()=>{if(!purging&&!sessionOnly)$('autosave').textContent='Salvato nel browser';}).catch(()=>{$('autosave').textContent='Salvataggio locale non disponibile: scarica lo script';});return saveQueue;}
-function scheduleSave(){invalidateRepro();clearTimeout(autosaveTimer);if(purging||sessionOnly){$('autosave').textContent='Salvataggio sospeso';return;}$('autosave').textContent='Modifiche locali…';autosaveTimer=setTimeout(()=>{persistState();saveIde();},300);}
-function persistFiles(){if(purging||sessionOnly)return Promise.resolve();const snapshot=[...localFiles];saveQueue=saveQueue.catch(()=>{}).then(()=>{if(!purging&&!sessionOnly)return setLocal('files',snapshot);}).catch(e=>{log('Salvataggio file nel browser non riuscito: '+errText(e)+'. Esporta il progetto.','warning');});return saveQueue;}
+function updateSaveStatus(message='Salvato nel browser') {
+  if (purging) return;
+  const labels={state:'script',files:'file',ide:'notebook e schede'};
+  const failed=[...saveFailures.keys()].map(key=>labels[key]??key).join(', ');
+  $('autosave').textContent=failed
+    ? 'Modifiche non salvate ('+failed+'): esporta il progetto'
+    : sessionOnly ? 'Salvataggio sospeso'
+    : pendingSaves ? 'Salvataggio in corso…' : message;
+  $('autosave').dataset.error=String(Boolean(failed));
+}
+function reportSaveFailure(key,error,attempt=(saveAttempts.get(key)??0)+1) {
+  if (purging || attempt<(saveAttempts.get(key)??0)) return;
+  saveAttempts.set(key,attempt);
+  saveFailures.set(key,errText(error));
+  updateSaveStatus();
+  log('Salvataggio locale non riuscito: '+errText(error)+'. Esporta il progetto.','warning');
+  status('Salvataggio locale non riuscito: '+errText(error),true);
+}
+function queueLocalSave(key,value) {
+  const attempt=(saveAttempts.get(key)??0)+1;
+  saveAttempts.set(key,attempt);
+  pendingSaves++;
+  updateSaveStatus();
+  const operation=saveQueue.catch(()=>{}).then(async()=>{
+    if (purging || sessionOnly) return false;
+    await setLocal(key,value);
+    if (purging) return false;
+    if (saveAttempts.get(key)===attempt) saveFailures.delete(key);
+    return true;
+  });
+  // Autosave callers may intentionally not await; resolve with an explicit result
+  // and retain a per-resource failure until that resource is successfully saved.
+  saveQueue=operation.catch(error=>{
+    reportSaveFailure(key,error,attempt);
+    return false;
+  }).finally(()=>{pendingSaves--;updateSaveStatus();});
+  return saveQueue;
+}
+function persistState() {
+  clearTimeout(autosaveTimer);
+  if (purging || sessionOnly) return Promise.resolve(false);
+  let snapshot;
+  try {snapshot=snapshotState();}
+  catch(error) {reportSaveFailure('state',error);return Promise.resolve(false);}
+  writeEmergency(snapshot);
+  return queueLocalSave('state',snapshot);
+}
+function scheduleSave() {
+  invalidateRepro();
+  clearTimeout(autosaveTimer);
+  updateSaveStatus('Modifiche locali…');
+  if (purging || sessionOnly || projectChanging) return;
+  autosaveTimer=setTimeout(()=>{persistState();saveIde();},300);
+}
+function persistFiles() {
+  if (purging || sessionOnly) return Promise.resolve(false);
+  return queueLocalSave('files',[...localFiles]);
+}
 function setEditor(code,filename){if(purging)return;editor.value=checkScript(code);name.value=scriptName(filename);editor.setSelectionRange(0,0);renderEditor();scheduleSave();}
 function replaceEditor(code,filename){openTab(code,filename);}
 editor.addEventListener('input',()=>{if(editor.value.length>MAX_SCRIPT)editor.value=editor.value.slice(0,MAX_SCRIPT);renderEditor();scheduleSave();try{writeEmergency(snapshotState());}catch{}});editor.addEventListener('scroll',syncScroll);for(const ev of ['click','keyup','select','focus'])editor.addEventListener(ev,cursor);name.addEventListener('input',scheduleSave);window.addEventListener('pagehide',()=>{try{writeEmergency(snapshotState());}catch{}});
@@ -41,7 +121,7 @@ for(const s of ['<-','|>','%>%','$','~','#','(',')','[',']','{','}','==','!=','&
 for(const [title,code] of Object.entries(EXAMPLES))$('examples').append(button(title,()=>replaceEditor(code,'esempio.R'),false));
 editor.addEventListener('keydown',e=>{if(e.key==='Tab'&&!e.shiftKey){e.preventDefault();insert('  ');}if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();runSelected();}});
 $('new-script').onclick=()=>replaceEditor('# Nuovo script R\n','analisi.R');$('save-script').onclick=()=>{try{download(editor.value,scriptName(name.value).split('/').at(-1),'text/plain;charset=utf-8');persistState();saveIde();}catch(e){status(errText(e),true);}};$('open-script').onclick=()=>$('script-picker').click();$('script-picker').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(f.size>MAX_SCRIPT*4){status('Script troppo grande.',true);return;}try{replaceEditor(decodeScript(new Uint8Array(await f.arrayBuffer())),scriptName(f.name));}catch(e){status(errText(e),true);}};
-async function exclusive(label,fn){if(purging||!ready||busy||starting){status(ready?'Attendi la conclusione del calcolo o usa Reset sessione.':'Il motore R non è pronto.',true);return;}busy=true;status(label);ui();startWatch(label);try{const result=await fn();if(!purging&&result!==false)status('Sessione R pronta.');}catch(e){log(errText(e),'error');if(!purging)status(boundedText(errText(e)),true);}finally{stopWatch();busy=false;ui();}}
+async function exclusive(label,fn){if(purging||!ready||busy||starting||projectChanging){status(ready?'Attendi la conclusione del calcolo o usa Reset sessione.':'Il motore R non è pronto.',true);return;}busy=true;status(label);ui();startWatch(label);try{const result=await fn();if(!purging&&result!==false)status('Sessione R pronta.');}catch(e){log(errText(e),'error');if(!purging)status(boundedText(errText(e)),true);}finally{stopWatch();busy=false;ui();}}
 const raw=(code)=>r.evalRRaw(code,'string[]');
 function absPath(path){if(!validPath(path))throw new Error('Percorso di progetto non valido.');return ROOT+'/'+path;}
 async function assertNoLinks(path){const absolute=absPath(path),parts=absolute.split('/').filter(Boolean),ancestors=parts.map((_,i)=>'/'+parts.slice(0,i+1).join('/'));const code=`base::local({p<-base::c(${ancestors.map(rQuote).join(',')}); z<-base::Sys.readlink(p); if(base::any(!base::is.na(z)&base::nzchar(z))) base::stop('Collegamenti simbolici non consentiti nei file del progetto')})`;await r.evalRVoid(code);}
@@ -52,7 +132,7 @@ async function listFiles(){const list=await raw(`base::local({p<-base::list.file
 function formatSize(bytes){return bytes<1024?`${bytes} B`:bytes<1048576?`${(bytes/1024).toFixed(1)} KiB`:`${(bytes/1048576).toFixed(1)} MiB`;}
 async function fileEntries(){if(!ready)return [...localFiles].map(([f,d])=>[f,d.length]);const names=await listFiles();if(!names.length)return [];const sizes=await raw(`base::local({p<-base::c(${names.map(rQuote).join(',')}); z<-base::file.info(base::file.path(${rQuote(ROOT)},p))$size; base::ifelse(base::is.na(z),'?',base::as.character(z))})`);if(!Array.isArray(sizes)||sizes.length!==names.length)throw new Error('Elenco file incoerente.');return names.map((f,i)=>[f,Number(sizes[i])]);}
 async function fileBytes(f){if(!userPath(f))throw new Error('Percorso riservato o non valido.');if(ready)return await readFile(f);const data=localFiles.get(f);if(!data)throw new Error('File non disponibile.');checkedSize(data.length);return new Uint8Array(data);}
-async function fileOperation(label,fn){if(purging||!filesReady||busy||starting)return;busy=true;status(label);ui();startWatch(label);try{await fn();if(!purging)status(ready?'Sessione R pronta.':'File locali disponibili. R non è ancora attivo.');}catch(e){log(errText(e),'error');if(!purging)status(boundedText(errText(e)),true);}finally{stopWatch();busy=false;ui();}}
+async function fileOperation(label,fn){if(purging||!filesReady||busy||starting||projectChanging||notebookRunning)return;busy=true;status(label);ui();startWatch(label);try{await fn();if(!purging)status(ready?'Sessione R pronta.':'File locali disponibili. R non è ancora attivo.');}catch(e){log(errText(e),'error');if(!purging)status(boundedText(errText(e)),true);}finally{stopWatch();busy=false;ui();}}
 function fileButton(label,fn){const b=button(label,fn,false);b.dataset.file='';b.disabled=!filesReady||busy||starting;return b;}
 function closeFilePreview(){if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=null;}$('file-preview').hidden=true;$('file-preview-body').replaceChildren();}
 $('close-file-preview').onclick=closeFilePreview;
@@ -67,47 +147,18 @@ $('download-files').onclick=()=>fileOperation('Preparazione archivio file…',as
 async function refreshEnv(){const el=$('env-list');el.replaceChildren();const rows=await raw(`local({n<-utils::head(base::ls(envir=.GlobalEnv,all.names=FALSE),500L); if(!length(n)) character() else unlist(lapply(n,function(k){x<-get(k,envir=.GlobalEnv); c(k,paste(class(x),collapse='/'),if(is.null(dim(x))) paste0('length = ',length(x)) else paste(dim(x),collapse=' × '), if(is.data.frame(x)||is.matrix(x)||is.atomic(x)) 'TRUE' else 'FALSE')}),use.names=FALSE)})`);if(!Array.isArray(rows)||rows.length>2000||rows.length%4)throw new Error('Elenco oggetti non valido.');if(!rows.length){empty(el,'Nessun oggetto in .GlobalEnv. Esegui uno script.');return;}for(let i=0;i<rows.length;i+=4){const n=rows[i];const actions=rows[i+3]==='TRUE'?[button('Visualizza',()=>exclusive('Anteprima oggetto…',async()=>{await viewObject(n);}))]:[];resource(el,n,rows[i+1]+' · '+rows[i+2],actions);}}
 
 async function viewObject(n){
-  // Ask R for the ranks before formatting the preview. This preserves precision,
-  // date and factor ordering and the distinction between NA and the string "NA".
-  const data = await raw(`base::local({
-    x <- base::get(${rQuote(n)}, envir=.GlobalEnv)
-    if (is.null(dim(x))) x <- data.frame(valore=utils::head(x,100))
-    if (length(dim(x)) != 2L) stop('Anteprima disponibile solo per vettori, matrici e data.frame')
-    x <- as.data.frame(utils::head(x,100))
-    x <- x[,seq_len(min(ncol(x),30)),drop=FALSE]
-    values <- lapply(x, function(z) vapply(seq_len(nrow(x)), function(i) {
-      value <- if (is.matrix(z)) z[i,,drop=TRUE] else z[[i]]
-      substr(paste(as.character(value),collapse=', '),1,500)
-    },character(1)))
-    ranks <- lapply(seq_along(x), function(j) {
-      z <- x[[j]]
-      if (!is.atomic(z) || !is.null(dim(z))) z <- values[[j]]
-      key <- base::rank(z, ties.method='min', na.last='keep')
-      ifelse(is.na(key),'',as.character(key))
-    })
-    c(as.character(nrow(x)),as.character(ncol(x)),names(x),
-      unlist(values,use.names=FALSE),unlist(ranks,use.names=FALSE))
-  })`);
-  const nr = Number(data[0]), nc = Number(data[1]);
-  const cellCount = nr * nc, firstCell = 2 + nc;
-  if (!Number.isInteger(nr) || nr < 0 || nr > 100 ||
-      !Number.isInteger(nc) || nc < 0 || nc > 30 || data.length !== firstCell + 2 * cellCount) {
-    throw new Error('Anteprima tabellare non valida.');
-  }
-  viewerRows = Array.from({length:nr}, (_,i) => Array.from({length:nc}, (_,j) => {
-    const offset = firstCell + j * nr + i;
-    const rank = data[offset + cellCount];
-    return {text:boundedText(data[offset],500), rank:rank === '' ? null : Number(rank)};
-  }));
-  viewerHead = data.slice(2,firstCell);
-  viewerName = n;
-  viewerSort = -1;
-  viewerAscending = true;
-  $('viewer-filter').value = '';
-  $('viewer-title').textContent = n + ' · prime 100 righe / 30 colonne';
-  $('data-viewer').hidden = false;
+  const previousName=viewerName,previousOptions=viewerOptions;
+  viewerName=n;viewerOptions={page:0,columnPage:0,sort:0,ascending:true,query:''};
+  try {await loadDataPage();}catch(e){viewerName=previousName;viewerOptions=previousOptions;throw e;}
+  $('viewer-filter').value='';
+  $('data-viewer').hidden=false;showTab('env');
+}
+async function loadDataPage(){
+  const page=parseDataPage(await raw(dataPageExpression(viewerName,viewerOptions)));
+  viewerData=page;viewerOptions.page=page.page;viewerOptions.columnPage=page.columnPage;
+  viewerRows=page.rows;viewerHead=page.head;
+  $('viewer-title').textContent=viewerName;
   drawViewer();
-  showTab('env');
 }
 $('close-viewer').onclick=()=>$('data-viewer').hidden=true;$('refresh-env').onclick=()=>exclusive('Aggiornamento oggetti…',refreshEnv);
 async function refreshPackages(force=false){const a=await raw(`local({x<-utils::installed.packages(noCache=${force?'TRUE':'FALSE'}); x<-utils::head(x[!duplicated(x[,'Package']),,drop=FALSE],500L); as.character(t(cbind(x[,'Package'],x[,'Version'],ifelse(x[,'Package'] %in% .packages(),'caricato','installato'))))})`);if(!Array.isArray(a)||a.length>MAX_PACKAGES*3||a.length%3)throw new Error('Elenco pacchetti non valido.');installed=[];for(let i=0;i<a.length;i+=3){if(validPackage(a[i]))installed.push({name:a[i],version:boundedText(a[i+1],100),state:a[i+2]==='caricato'?'caricato':'installato'});}restoredPackages=[...new Set([...restoredPackages,...installed.map(p=>p.name).filter(n=>!basePackages.has(n))])].slice(0,MAX_PACKAGES);renderPackages();renderCatalog();}
@@ -115,11 +166,11 @@ function renderPackages(){const list=$('package-list'),q=$('package-filter').val
 $('package-filter').oninput=renderPackages;$('refresh-packages').onclick=()=>exclusive('Aggiornamento pacchetti…',()=>refreshPackages(true));async function install(names){names=checkedPackages(names);const missing=names.filter(n=>!installed.some(p=>p.name===n));if(missing.length){log('Installazione: '+missing.join(', '),'info');if(libraryCacheActive&&!sessionOnly)await r.evalRVoid(`webr::install(c(${missing.map(rQuote).join(',')}),lib=${rQuote(LIBRARY_CACHE)},mount=FALSE)`);else await r.installPackages(missing);await refreshPackages();const absent=missing.filter(n=>!installed.some(p=>p.name===n));if(absent.length)throw new Error('Non installati o non disponibili per WebR: '+absent.join(', '));}else log('Pacchetti già installati.','info');await persistState();}
 $('package-form').onsubmit=e=>{e.preventDefault();try{const names=packageNames($('package-name').value);exclusive('Download e installazione dei pacchetti…',()=>install(names));}catch(e){status(errText(e),true);}};$('reinstall-packages').onclick=()=>exclusive('Ripristino pacchetti compatibili…',()=>install(restoredPackages));
 $('help-form').onsubmit=e=>{e.preventDefault();const topic=$('help-topic').value.trim().slice(0,200);exclusive('Ricerca documentazione R…',async()=>{$('help-output').textContent=boundedText(await r.evalRString(`local({h<-utils::help(${rQuote(topic)},try.all.packages=TRUE); if(!length(h)) 'Argomento non trovato nei pacchetti installati.' else paste(capture.output(tools::Rd2txt(utils:::.getHelpFile(h[1]))),collapse='\\n')})`),100000);});};
-function renderPlot(){const el=$('plot-container');if(plotIndex<0||!plots.length){empty(el,'Nessun grafico. Prova hist(rnorm(100)).');}else el.replaceChildren(plots[plotIndex]);$('plot-count').textContent=`${plotIndex+1} / ${plots.length}`;$('prev-plot').disabled=plotIndex<=0;$('next-plot').disabled=plotIndex>=plots.length-1;$('save-plot').disabled=plotIndex<0;}
-function addPlots(images){if(purging){for(const img of images??[])img.close?.();return;}let count=0;for(const img of images??[]){try{if(count>=MAX_PLOTS||!plotAllowed(img.width,img.height))continue;const c=document.createElement('canvas');const scale=Math.min(1,profile().width/Math.max(img.width,img.height));c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));c.setAttribute('aria-label','Grafico prodotto da R');c.getContext('2d').drawImage(img,0,0,c.width,c.height);plots.push(c);plotPixels+=c.width*c.height;count++;while(plots.length>profile().plots||plotPixels>profile().pixels){const old=plots.shift();plotPixels-=old.width*old.height;old.width=old.height=0;}}finally{img.close?.();}}if(count){plotIndex=plots.length-1;renderPlot();log(`${count} grafico/i conservato/i — scheda Grafici.`,'info');}if((images?.length??0)>count)log('Alcuni grafici superano i limiti di visualizzazione.','warning');}
+function renderPlot(){const el=$('plot-container');if(plotIndex<0||!plots.length){empty(el,'Nessun grafico. Prova hist(rnorm(100)).');}else el.replaceChildren(plots[plotIndex]);$('plot-count').textContent=`${plotIndex+1} / ${plots.length}`;$('prev-plot').disabled=plotIndex<=0;$('next-plot').disabled=plotIndex>=plots.length-1;$('save-plot').disabled=plotIndex<0;$('expand-plot').disabled=plotIndex<0;}
+function addPlots(images,keepFigures=false){const figures=[];if(purging){for(const img of images??[])img.close?.();return;}let count=0;for(const img of images??[]){try{if(count>=MAX_PLOTS||!plotAllowed(img.width,img.height))continue;const c=document.createElement('canvas');const scale=Math.min(1,profile().width/Math.max(img.width,img.height));c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));c.setAttribute('aria-label','Grafico prodotto da R');c.getContext('2d').drawImage(img,0,0,c.width,c.height);if(keepFigures&&figures.length<4){const png=c.toDataURL('image/png');if(png.length<=512*1024)figures.push(png);else log('Figura oltre 512 KiB: disponibile nei Grafici, omessa dal notebook.','warning');}plots.push(c);plotPixels+=c.width*c.height;count++;while(plots.length>profile().plots||plotPixels>profile().pixels){const old=plots.shift();plotPixels-=old.width*old.height;old.width=old.height=0;}}finally{img.close?.();}}if(count){plotIndex=plots.length-1;renderPlot();log(`${count} grafico/i conservato/i — scheda Grafici.`,'info');}if((images?.length??0)>count)log('Alcuni grafici superano i limiti di visualizzazione.','warning');return figures;}
 $('prev-plot').onclick=()=>{plotIndex=Math.max(0,plotIndex-1);renderPlot();};$('next-plot').onclick=()=>{plotIndex=Math.min(plots.length-1,plotIndex+1);renderPlot();};$('clear-plots').onclick=()=>{for(const c of plots)c.width=c.height=0;plots=[];plotPixels=0;plotIndex=-1;renderPlot();};$('save-plot').onclick=()=>plots[plotIndex]?.toBlob(blob=>{if(blob)download(blob,`grafico-${plotIndex+1}.png`);},'image/png');$('clear-console').onclick=()=>{$('console-output').replaceChildren();logChars=0;};
 async function conditionMessage(data){if(typeof data==='string')return data;try{const m=await data.get('message');const js=await m.toJs();return (js.values??[]).join(' ');}catch{return String(data);}}
-async function execute(code,opts={}){if(purging||!code.trim())return;try{checkScript(code);}catch(e){status(errText(e),true);return;}if(!opts.stay)showTab('console');await exclusive('R / esecuzione in corso…',async()=>{log('> '+code,'command');let shelter;let error=null, captured=[];try{shelter=await new r.Shelter();const cap=await shelter.captureR(code,{withAutoprint:true,captureConditions:true,captureStreams:true,captureGraphics:true,throwJsException:false});
+async function execute(code,opts={}){if(purging||projectChanging||(notebookRunning&&!opts.notebook)||!code.trim())return;try{checkScript(code);}catch(e){status(errText(e),true);return;}if(!opts.stay)showTab('console');if(!opts.onResult){for(const cell of ide.cells)if(cell.type==='r')cell.stale=true;renderNotebook();}await exclusive('R / esecuzione in corso…',async()=>{log('> '+code,'command');let shelter;let error=null, captured=[],figures=[];try{shelter=await new r.Shelter();const cap=await shelter.captureR(code,{withAutoprint:true,captureConditions:true,captureStreams:true,captureGraphics:true,throwJsException:false});
       const output = cap.output ?? [];
       const failure = output.find(item => item.type === 'error');
       if (failure) error = boundedText(await conditionMessage(failure.data)) || 'Errore R';
@@ -140,7 +191,7 @@ async function execute(code,opts={}){if(purging||!code.trim())return;try{checkSc
         }
       }
       if (failure) log(error,'error');
-      addPlots(cap.images);}catch(e){error=errText(e);log(error,'error');}finally{if(shelter)try{await shelter.purge();}catch{}}try{if(ide.profile!=='lite')await refreshEnv();await refreshFiles();await refreshPackages();if(!sessionOnly&&ide.profile!=='lite'){try{localFiles=await snapshotFiles();await persistFiles();}catch(e){log('Checkpoint file non riuscito: '+errText(e),'warning');}}await persistState();await saveIde();}catch(e){log('Aggiornamento pannelli: '+errText(e),'warning');}opts.onResult?.(error!==null?[error,...captured].join('\n'):captured.join('\n'),error===null);if(error){status(error,true);return false;}});}
+      figures=addPlots(cap.images,Boolean(opts.onResult))??[];}catch(e){error=errText(e);log(error,'error');}finally{if(shelter)try{await shelter.purge();}catch{}}try{if(ide.profile!=='lite')await refreshEnv();if(viewerName&&!$('data-viewer').hidden){try{await loadDataPage();}catch{$('data-viewer').hidden=true;viewerName='';viewerData=null;}}await refreshFiles();await refreshPackages();if(!sessionOnly&&ide.profile!=='lite'){try{localFiles=await snapshotFiles();await persistFiles();}catch(e){log('Checkpoint file non riuscito: '+errText(e),'warning');}}await persistState();await saveIde();}catch(e){log('Aggiornamento pannelli: '+errText(e),'warning');}opts.onResult?.(error!==null?[error,...captured].join('\n'):captured.join('\n'),error===null,figures);if(error){status(error,true);return false;}});}
 function runSelected(){execute(selectedCode(editor.value,editor.selectionStart,editor.selectionEnd));}$('run-all').onclick=()=>execute(editor.value);$('run-selection').onclick=runSelected;$('console-form').onsubmit=e=>{e.preventDefault();if(!ready||busy)return;const code=consoleInput.value;if(!code.trim())return;if(code.length<=MAX_SCRIPT){history.push(code);while(history.length>100||history.reduce((s,x)=>s+x.length,0)>500000)history.shift();}historyIndex=history.length;consoleInput.value='';execute(code);};consoleInput.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('console-form').requestSubmit();}else if(e.key==='ArrowUp'&&!consoleInput.value.includes('\n')){e.preventDefault();historyIndex=Math.max(0,historyIndex-1);consoleInput.value=history[historyIndex]??'';}else if(e.key==='ArrowDown'&&!consoleInput.value.includes('\n')){e.preventDefault();historyIndex=Math.min(history.length,historyIndex+1);consoleInput.value=history[historyIndex]??'';}});
 async function exportProject(){
   const snapshot=await projectSnapshot();
@@ -172,7 +223,7 @@ function importedIde(project) {
   const tabs=imported.tabs.slice();
   const index=tabs.findIndex(t=>t.name.toLowerCase()===active.name.toLowerCase());
   if(index<0)tabs.push(active);else tabs[index]=active;
-  return cleanIde({...imported,tabs,title:ide.title,layout:ide.layout,profile:ide.profile,font:ide.font,width:ide.width});
+  return cleanIde({...imported,tabs,title:ide.title,layout:ide.layout,profile:ide.profile,font:ide.font,width:ide.width,split:ide.split});
 }
 // Stage both generations in the same R session: packages and mounted libraries stay available.
 async function stageProject(project,restoreObjects){
@@ -244,13 +295,13 @@ async function openProjectFile(file){
     try{
       if(transaction)await transaction.commit();
       if(purging)throw Error('Sessione chiusa.');
-      if(!sessionOnly)await setBatch([['state',state],['files',[...project.files]],['ide',nextIde]]);
+      if(!sessionOnly){await setBatch([['state',state],['files',[...project.files]],['ide',nextIde]]);for(const key of ['state','files','ide'])saveFailures.delete(key);updateSaveStatus();}
     }catch(error){if(transaction&&!purging)await transaction.rollback();throw error;}
     committed=true;
     localFiles=project.files;restoredPackages=project.packages;
     ide=nextIde;activeScript=project.activeScript;
     setEditor(project.code,activeScript);renderScriptTabs();renderNotebook();invalidateRepro();
-    $('clear-plots').click();$('clear-console').click();$('data-viewer').hidden=true;
+    $('clear-plots').click();$('clear-console').click();$('data-viewer').hidden=true;viewerName='';viewerData=null;viewerRows=[];viewerHead=[];
     closeFilePreview();dismissDownload();history=[];historyIndex=0;consoleInput.value='';
     $('help-output').replaceChildren();$('exercise-select').value='descriptive';loadExercise('descriptive');
     if(!sessionOnly)try{localStorage.removeItem(STATE_KEY);}catch{}
@@ -269,9 +320,9 @@ $('project-picker').onchange=e=>{
   if(file)fileOperation('Lettura progetto ZIP…',()=>openProjectFile(file));
 };
 $('reset').onclick=()=>{if(purging||!confirm('Ricaricare la sessione? Gli oggetti R e i file generati non esportati possono andare persi. Lo script verrà conservato se il salvataggio è attivo e disponibile.'))return;try{writeEmergency(snapshotState());}catch{}location.reload();};
-$('session-only').checked=sessionOnly;$('session-only').onchange=()=>{sessionOnly=$('session-only').checked;try{sessionStorage.setItem('lab-r-session-only',sessionOnly?'1':'0');}catch{}clearTimeout(autosaveTimer);if(sessionOnly){$('autosave').textContent='Salvataggio sospeso';status('Nuovi salvataggi sospesi. Le copie già memorizzate restano finché non scegli Cancella dati locali.');}else{persistState();persistFiles();saveIde();status('Salvataggio locale riattivato.');}};
+$('session-only').checked=sessionOnly;$('session-only').onchange=()=>{sessionOnly=$('session-only').checked;try{sessionStorage.setItem('lab-r-session-only',sessionOnly?'1':'0');}catch{}clearTimeout(autosaveTimer);if(sessionOnly){updateSaveStatus();status('Nuovi salvataggi sospesi. Le copie già memorizzate restano finché non scegli Cancella dati locali.');}else{persistState();persistFiles();saveIde();status('Salvataggio locale riattivato.');}};
 function closeRuntime(){const engine=r;r=null;if(engine)try{Promise.resolve(engine.close()).catch(()=>{});}catch{}}
-function freezeLocalSession(){purging=true;ide=cleanIde();registry=cleanRegistry();for(const id of ['script-tabs','project-select','notebook-cells','explorer-files','catalog-list','repro-output','checkpoints','completion-list'])$(id).replaceChildren();for(const id of ['exercise-text','exercise-code','exercise-test','find-text','replace-text'])$(id).value='';catalog=[];viewerRows=[];viewerHead=[];closeRuntime();ready=false;filesReady=false;clearTimeout(autosaveTimer);stopWatch();stopStorage();try{localStorage.removeItem(STATE_KEY);}catch{}localFiles.clear();restoredPackages=[];installed=[];history=[];for(const c of plots)c.width=c.height=0;plots=[];plotPixels=0;plotIndex=-1;editor.value='';name.value='analisi.R';consoleInput.value='';for(const id of ['console-output','file-list','env-list','viewer-content','package-list','help-output','plot-container','file-preview-body'])$(id).replaceChildren();closeFilePreview();dismissDownload();renderEditor();document.querySelectorAll('button,input,textarea').forEach(e=>e.disabled=true);ui();}
+function freezeLocalSession(){purging=true;saveFailures.clear();saveAttempts.clear();ide=cleanIde();registry=cleanRegistry();for(const id of ['script-tabs','project-select','notebook-cells','explorer-files','catalog-list','repro-output','checkpoints','completion-list'])$(id).replaceChildren();for(const id of ['exercise-text','exercise-code','exercise-test','find-text','replace-text'])$(id).value='';catalog=[];viewerRows=[];viewerHead=[];closeRuntime();ready=false;filesReady=false;clearTimeout(autosaveTimer);stopWatch();stopStorage();try{localStorage.removeItem(STATE_KEY);}catch{}localFiles.clear();restoredPackages=[];installed=[];history=[];for(const c of plots)c.width=c.height=0;plots=[];plotPixels=0;plotIndex=-1;editor.value='';name.value='analisi.R';consoleInput.value='';for(const id of ['console-output','file-list','env-list','viewer-content','package-list','help-output','plot-container','file-preview-body'])$(id).replaceChildren();closeFilePreview();dismissDownload();renderEditor();document.querySelectorAll('button,input,textarea').forEach(e=>e.disabled=true);ui();}
 window.addEventListener('storage',e=>{if(e.key===PURGE_KEY&&e.newValue&&!purging){freezeLocalSession();status('Cancellazione richiesta da un’altra scheda. Chiudi questa scheda; non riaprirla prima della conferma.');closeRuntime();}});
 $('purge-data').onclick=async()=>{if(purging||!confirm('Cancellare script, file e dati locali di Lab_R e chiudere la sessione R? Scarica prima il lavoro. I file già scaricati non verranno cancellati.'))return;freezeLocalSession();let storageOK=true;try{localStorage.setItem(PURGE_KEY,`${Date.now()}-${Math.random()}`);localStorage.removeItem(STATE_KEY);localStorage.removeItem(PURGE_KEY);sessionStorage.setItem('lab-r-session-only','1');}catch{storageOK=false;}status('Cancellazione dei dati locali…');try{await purgeStorage();await deleteLibraryCacheDB();if('caches' in window){const prefix='lab-r-shell-'+new URL('./',location.href).pathname+':';for(const k of await caches.keys())if(k.startsWith(prefix))await caches.delete(k);}if(!storageOK)throw new Error('Non è stato possibile verificare la cancellazione di localStorage. Usa le impostazioni del browser.');closeRuntime();status('Dati locali di Lab_R cancellati. Chiudi questa scheda o ricarica per una nuova sessione senza salvataggio.');}catch(e){status('Cancellazione non confermata: '+errText(e)+' Cancella i dati del sito dal browser se necessario.',true);closeRuntime();}};
 let runtimeAttempt = 0;
@@ -324,12 +375,18 @@ async function boot() {
   }
 }
 $('retry').onclick=()=>{if(!busy&&!purging){if(!$('origin-warning').hidden&&!confirm('Questa origine può essere condivisa con altri siti. Avvia R solo con codice e dati non sensibili e fidati. Continuare?'))return;boot();}};
-async function init(){showTab('console');ui();renderPlot();let state,initialID='initial';try{const storedID=await getLocal('active-project');if(typeof storedID==='string'&&/^(initial|[a-f0-9]{32})$/.test(storedID))initialID=storedID;const saved=await getLocal('state');if(saved!==undefined)state=checkedState(saved);const files=await getLocal('files');if(files!==undefined)localFiles=checkLocalFiles(files);}catch{$('autosave').textContent='Archivio locale non disponibile o non valido';}if(purging)return;try{const latest=localStorage.getItem(STATE_KEY);if(latest&&latest.length<MAX_SCRIPT*6+100000){const emergency=JSON.parse(latest);if(emergency.project===initialID)state=checkedState(emergency.state);else if(initialID==='initial'&&!Object.hasOwn(emergency,'project'))state=checkedState(emergency);}}catch{}restoredPackages=state?.packages??[];editor.value=state?.code??EXAMPLES['Statistica descrittiva'];name.value=state?.name??'analisi.R';renderEditor();filesReady=true;initialized=true;await initializeIde();$('session-only').checked=sessionOnly;if(sessionOnly)$('autosave').textContent='Salvataggio sospeso';await refreshFiles();ui();const isShared=location.hostname.endsWith('.github.io')&&location.pathname.split('/').filter(Boolean).length>0&&!/^\/index\.html$/.test(location.pathname);if(isShared){$('origin-warning').textContent='Origine GitHub Pages condivisa con possibili altri siti. Per la distribuzione in aula usa un’origine web dedicata. L’avvio di R è manuale in questa configurazione.';$('origin-warning').hidden=false;status('Prima di avviare R, leggi l’avviso di sicurezza.');$('retry').textContent='Avvia R';}else boot();}
+async function init(){showTab('console');ui();renderPlot();let state,initialID='initial';try{const storedID=await getLocal('active-project');if(typeof storedID==='string'&&/^(initial|[a-f0-9]{32})$/.test(storedID))initialID=storedID;const saved=await getLocal('state');if(saved!==undefined)state=checkedState(saved);const files=await getLocal('files');if(files!==undefined)localFiles=checkLocalFiles(files);}catch{$('autosave').textContent='Archivio locale non disponibile o non valido';}if(purging)return;try{const latest=localStorage.getItem(STATE_KEY);if(latest&&latest.length<MAX_SCRIPT*6+100000){const emergency=JSON.parse(latest);if(emergency.project===initialID)state=checkedState(emergency.state);else if(initialID==='initial'&&!Object.hasOwn(emergency,'project'))state=checkedState(emergency);}}catch{}restoredPackages=state?.packages??[];editor.value=state?.code??'# Analisi scientifica in R\n# Carica i dati da «Carica dati» o apri un progetto.\n';name.value=state?.name??'analisi.R';renderEditor();filesReady=true;initialized=true;await initializeIde();$('session-only').checked=sessionOnly;if(sessionOnly)$('autosave').textContent='Salvataggio sospeso';await refreshFiles();ui();const isShared=location.hostname.endsWith('.github.io')&&location.pathname.split('/').filter(Boolean).length>0&&!/^\/index\.html$/.test(location.pathname);if(isShared){$('origin-warning').textContent='Origine GitHub Pages condivisa con possibili altri siti. Per un isolamento maggiore usa un’origine web dedicata. L’avvio di R è manuale in questa configurazione.';$('origin-warning').hidden=false;status('Prima di avviare R, leggi l’avviso di sicurezza.');$('retry').textContent='Avvia R';}else boot();}
 // ---- Scientific Workbench 2.0: local project state and adaptive UI ----
 let ide=cleanIde(), registry=cleanRegistry(), activeProject='initial', activeScript='analisi.R', catalog=[],catalogKnown=false,catalogPage=0,viewerName='',installPrompt=null,projectChanging=false;
 const profile=()=>PROFILES[ide.profile];
 function rememberTab(){const n=scriptName(name.value),code=checkScript(editor.value);const i=ide.tabs.findIndex(t=>t.name===activeScript);if(ide.tabs.some((t,j)=>j!==i&&t.name.toLowerCase()===n.toLowerCase()))throw Error('Esiste già una scheda con questo nome.');const next=ide.tabs.slice();if(i>=0)next[i]={name:n,code};else next.push({name:n,code});ide.tabs=cleanIde({...ide,tabs:next}).tabs;activeScript=n;return n;}
-function saveIde(){if(purging||sessionOnly||projectChanging||!initialized)return Promise.resolve();let v;try{rememberTab();v=cleanIde(ide);}catch(e){status(errText(e),true);return Promise.resolve();}saveQueue=saveQueue.catch(()=>{}).then(()=>{if(!purging&&!sessionOnly&&!projectChanging)return setLocal('ide',v);}).catch(e=>status('Metadati IDE: '+errText(e),true));return saveQueue;}
+function saveIde() {
+  if (purging || sessionOnly || projectChanging || !initialized) return Promise.resolve(false);
+  let snapshot;
+  try {rememberTab();snapshot=cleanIde(ide);}
+  catch(error) {reportSaveFailure('ide',error);return Promise.resolve(false);}
+  return queueLocalSave('ide',snapshot);
+}
 function renderScriptTabs(){const el=$('script-tabs');el.replaceChildren();for(const t of ide.tabs){const b=button(t.name,()=>activateScript(t.name),false);b.setAttribute('aria-current',String(t.name===activeScript));el.append(b);} }
 function activateScript(n){if(purging||projectChanging)return;try{rememberTab();const t=ide.tabs.find(x=>x.name===n);if(!t)throw Error('Scheda non disponibile.');activeScript=t.name;setEditor(t.code,t.name);renderScriptTabs();saveIde();}catch(e){status(errText(e),true);}}
 function openTab(code,n){try{rememberTab();n=scriptName(n);const exists=ide.tabs.find(t=>t.name.toLowerCase()===n.toLowerCase());if(exists){if(exists.code!==code&&!confirm('Sostituire il contenuto della scheda '+exists.name+'?'))return;exists.code=checkScript(code);activeScript=exists.name;setEditor(exists.code,exists.name);}else{ide.tabs=cleanIde({...ide,tabs:[...ide.tabs,{name:n,code:checkScript(code)}]}).tabs;activeScript=n;setEditor(code,n);}renderScriptTabs();saveIde();}catch(e){status(errText(e),true);}}
@@ -339,19 +396,71 @@ name.addEventListener('change',()=>{try{rememberTab();renderScriptTabs();saveIde
 function renderProjectSelect(){const s=$('project-select');s.replaceChildren();for(const p of registry){const o=document.createElement('option');o.value=p.id;o.textContent=p.title;s.append(o);}s.value=activeProject;$('explorer-project').textContent=ide.title;}
 async function snapshotFiles(){const result=new Map();let total=0;for(const [f,size] of await fileEntries()){checkedSize(size);total+=size;if(total>MAX_PROJECT)throw Error('File del progetto oltre il limite. Scarica o elimina alcuni file.');result.set(f,await fileBytes(f));}return checkLocalFiles([...result]);}
 async function archiveCurrent(){rememberTab();const files=await snapshotFiles();return cleanArchive({state:snapshotState(),files:[...files],ide});}
-function newProject(title){return cleanArchive({state:{name:'analisi.R',code:'# Nuovo progetto\n',packages:[]},files:[],ide:{title,tabs:[{name:'analisi.R',code:'# Nuovo progetto\n'}],cells:[],layout:ide.layout,profile:ide.profile,font:ide.font,width:ide.width}});}
+function newProject(title){return cleanArchive({state:{name:'analisi.R',code:'# Nuovo progetto\n',packages:[]},files:[],ide:{title,tabs:[{name:'analisi.R',code:'# Nuovo progetto\n'}],cells:[],layout:ide.layout,profile:ide.profile,font:ide.font,width:ide.width,split:ide.split}});}
 function randomID(){return [...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join('');}
-async function switchProject(target,mode='open',title=''){if(purging||projectChanging||busy||starting)return;if(sessionOnly){status('La gestione multiprogetto richiede il salvataggio locale. Disattiva la modalità senza salvataggi.',true);renderProjectSelect();return;}if(mode==='open'&&target===activeProject)return;if(!confirm('Cambiare progetto? Script e file saranno salvati localmente; gli oggetti in memoria R e i grafici non esportati andranno persi.')){renderProjectSelect();return;}projectChanging=true;busy=true;ui();status('Salvataggio e cambio progetto…');clearTimeout(autosaveTimer);editor.disabled=true;name.disabled=true;try{await saveQueue;const old=await archiveCurrent();let next,reg=registry.slice(),id=target;if(mode==='new'||mode==='duplicate'){if(reg.length>=20)throw Error('Massimo 20 progetti.');id=randomID();next=mode==='duplicate'?cleanArchive({...old,ide:{...old.ide,title}}):newProject(title);reg.push({id,title});}else next=cleanArchive(await getLocal('project:'+id));if(!reg.some(p=>p.id===id))throw Error('Progetto non trovato.');reg=cleanRegistry(reg);await setBatch([['project:'+activeProject,old],['registry',reg],['active-project',id],['state',next.state],['files',next.files],['ide',next.ide]],['project:'+id]);try{localStorage.removeItem(STATE_KEY);localStorage.setItem('lab-r-project-change',id+'-'+Date.now());}catch{}closeRuntime();purging=true;location.reload();}catch(e){projectChanging=false;busy=false;editor.disabled=false;name.disabled=false;renderProjectSelect();status('Cambio progetto non riuscito: '+errText(e),true);ui();}}
+async function switchProject(target,mode='open',title=''){if(purging||projectChanging||busy||starting||notebookRunning)return;if(sessionOnly){status('La gestione multiprogetto richiede il salvataggio locale. Disattiva la modalità senza salvataggi.',true);renderProjectSelect();return;}if(mode==='open'&&target===activeProject)return;if(!confirm('Cambiare progetto? Script e file saranno salvati localmente; gli oggetti in memoria R e i grafici non esportati andranno persi.')){renderProjectSelect();return;}projectChanging=true;busy=true;document.querySelector('.r-terminal').inert=true;ui();status('Salvataggio e cambio progetto…');clearTimeout(autosaveTimer);editor.disabled=true;name.disabled=true;try{await saveQueue;const old=await archiveCurrent();let next,reg=registry.slice(),id=target;if(mode==='new'||mode==='duplicate'){if(reg.length>=20)throw Error('Massimo 20 progetti.');id=randomID();next=mode==='duplicate'?cleanArchive({...old,ide:{...old.ide,title}}):newProject(title);reg.push({id,title});}else next=cleanArchive(await getLocal('project:'+id));if(!reg.some(p=>p.id===id))throw Error('Progetto non trovato.');reg=cleanRegistry(reg);await setBatch([['project:'+activeProject,old],['registry',reg],['active-project',id],['state',next.state],['files',next.files],['ide',next.ide]],['project:'+id]);try{localStorage.removeItem(STATE_KEY);localStorage.setItem('lab-r-project-change',id+'-'+Date.now());}catch{}closeRuntime();purging=true;location.reload();}catch(e){projectChanging=false;busy=false;document.querySelector('.r-terminal').inert=purging;editor.disabled=false;name.disabled=false;renderProjectSelect();status('Cambio progetto non riuscito: '+errText(e),true);ui();if(!purging)scheduleSave();}}
 $('project-select').onchange=e=>switchProject(e.target.value);$('project-new').onclick=()=>{try{const title=prompt('Nome del progetto','Nuovo progetto');if(title!==null)switchProject(null,'new',validTitle(title));}catch(e){status(errText(e),true);}};$('project-duplicate').onclick=()=>{try{const title=prompt('Nome della copia',ide.title+' (copia)');if(title!==null)switchProject(null,'duplicate',validTitle(title));}catch(e){status(errText(e),true);}};
-$('project-rename').onclick=async()=>{if(sessionOnly){status('Salvataggio sospeso.',true);return;}try{const t=prompt('Nuovo nome del progetto',ide.title);if(t===null)return;const title=validTitle(t);rememberTab();const next=cleanRegistry(registry.map(p=>p.id===activeProject?{...p,title}:p));const v=cleanIde({...ide,title});await saveQueue;await setBatch([['registry',next],['ide',v]]);registry=next;ide=v;renderProjectSelect();renderNotebook();status('Progetto rinominato.');}catch(e){status(errText(e),true);}};
-$('project-delete').onclick=async()=>{if(sessionOnly||busy||projectChanging)return;const other=registry.filter(p=>p.id!==activeProject);if(!other.length){status('Mantieni almeno un progetto.');return;}const target=prompt('Nome esatto del progetto ARCHIVIATO da eliminare (non quello aperto):\n'+other.map(p=>p.title).join('\n'));if(target===null)return;const matches=other.filter(p=>p.title===target);if(matches.length!==1){status('Nome non trovato o ambiguo.',true);return;}if(!confirm('Eliminare definitivamente '+target+' dal browser?'))return;try{const next=registry.filter(p=>p.id!==matches[0].id);await setBatch([['registry',next]],['project:'+matches[0].id]);registry=next;renderProjectSelect();status('Progetto archiviato eliminato.');}catch(e){status(errText(e),true);}};
+async function projectMetadataOperation(label,operation) {
+  if (notebookStructureLocked() || !initialized) return;
+  if (sessionOnly) {status('Salvataggio sospeso.',true);return;}
+  const terminal=document.querySelector('.r-terminal');
+  terminal.inert=true;
+  projectChanging=true;
+  busy=true;
+  clearTimeout(autosaveTimer);
+  ui();
+  status(label);
+  try {
+    await saveQueue;
+    if (!purging) await operation();
+  } catch(error) {
+    if (!purging) status(errText(error),true);
+  } finally {
+    projectChanging=false;
+    busy=false;
+    terminal.inert=purging;
+    ui();
+    if (!purging) scheduleSave();
+  }
+}
+$('project-rename').onclick=()=>projectMetadataOperation('Rinomina del progetto…',async()=>{
+  const answer=prompt('Nuovo nome del progetto',ide.title);
+  if (answer===null) return;
+  const title=validTitle(answer);
+  rememberTab();
+  const next=cleanRegistry(registry.map(p=>p.id===activeProject?{...p,title}:p));
+  await setBatch([['registry',next],['ide',cleanIde({...ide,title})]]);
+  if (purging) return;
+  registry=next;
+  // Never replace live cells/tabs with a snapshot taken before an async write.
+  ide.title=title;
+  saveFailures.delete('ide');
+  updateSaveStatus();
+  renderProjectSelect();
+  status('Progetto rinominato.');
+});
+$('project-delete').onclick=()=>projectMetadataOperation('Eliminazione progetto archiviato…',async()=>{
+  const other=registry.filter(p=>p.id!==activeProject);
+  if (!other.length) {status('Mantieni almeno un progetto.');return;}
+  const target=prompt('Nome esatto del progetto ARCHIVIATO da eliminare (non quello aperto):\n'+other.map(p=>p.title).join('\n'));
+  if (target===null) return;
+  const matches=other.filter(p=>p.title===target);
+  if (matches.length!==1) {status('Nome non trovato o ambiguo.',true);return;}
+  if (!confirm('Eliminare definitivamente '+target+' dal browser?')) return;
+  const next=registry.filter(p=>p.id!==matches[0].id);
+  await setBatch([['registry',next]],['project:'+matches[0].id]);
+  if (purging) return;
+  registry=next;
+  renderProjectSelect();
+  status('Progetto archiviato eliminato.');
+});
 window.addEventListener('storage',e=>{if(e.key==='lab-r-project-change'&&e.newValue&&!purging){freezeLocalSession();status('Progetto cambiato in un’altra scheda. Ricarica prima di continuare.');}});
 async function projectSnapshot(){
   const active=rememberTab(),metadata=cleanIde(ide);
   const files=draftArchive(await snapshotFiles(),metadata.tabs,
     path=>confirm('Includere nel backup la bozza aperta al posto del file '+path+'? Il file del progetto rimarrà intatto.'));
   const ideFile=availableArchiveName(files,IDE_FILE);
-  files.set(ideFile,enc.encode(JSON.stringify(metadata)));
+  const metadataBytes=enc.encode(JSON.stringify(metadata));if(metadataBytes.length>9*1048576)throw Error('Metadati del progetto oltre 9 MiB: riduci cronologia o figure prima del backup.');files.set(ideFile,metadataBytes);
   const manifest={format:'Lab_R',version:1,activeScript:active,ideFile,packages:checkedPackages(restoredPackages),engine:VERSION};
   return {files,manifest,metadata};
 }
@@ -379,8 +488,8 @@ $('quick-results').onclick=()=>{if(document.body.dataset.focus==='editor')toggle
 $('quick-run').onclick=()=>execute(editor.value);$('quick-line').onclick=runSelected;
 $('quick-files').onclick=()=>{showTab('files');$('quick-results').click();};$('quick-notebook').onclick=()=>{showTab('notebook');$('quick-results').click();};
 if(window.visualViewport){const check=()=>{document.body.dataset.keyboard=String(window.innerHeight-window.visualViewport.height>130);};window.visualViewport.addEventListener('resize',check);check();}
-function applyPreferences(){document.body.dataset.layout=ide.layout;if(!document.body.dataset.workspace&&matchMedia('(min-width:1180px)').matches){document.body.dataset.workspace='compact';$('work-mode').setAttribute('aria-pressed','true');$('work-mode').textContent='Vista completa';}updateWorkbenchLayout();document.body.dataset.editorFont=String(ide.font);document.body.dataset.width=ide.width;$('layout-mode').value=ide.layout;$('performance-profile').value=ide.profile;$('editor-font').value=String(ide.font);$('panel-width').value=ide.width;}
-for(const [id,key] of [['layout-mode','layout'],['performance-profile','profile'],['editor-font','font'],['panel-width','width']])$(id).onchange=e=>{ide[key]=cleanIde({...ide,[key]:key==='font'?Number(e.target.value):e.target.value})[key];applyPreferences();if(key==='profile'){while(plots.length>profile().plots||plotPixels>profile().pixels){const c=plots.shift();plotPixels-=c.width*c.height;c.width=c.height=0;}plotIndex=plots.length-1;renderPlot();}saveIde();};
+function applyPreferences(){document.body.dataset.layout=ide.layout;applySplit();if(!document.body.dataset.workspace&&matchMedia('(min-width:1180px)').matches){document.body.dataset.workspace='compact';$('work-mode').setAttribute('aria-pressed','true');$('work-mode').textContent='Vista completa';}updateWorkbenchLayout();document.body.dataset.editorFont=String(ide.font);document.body.dataset.width=ide.width;$('layout-mode').value=ide.layout;$('performance-profile').value=ide.profile;$('editor-font').value=String(ide.font);$('panel-width').value=ide.width;}
+for(const [id,key] of [['layout-mode','layout'],['performance-profile','profile'],['editor-font','font'],['panel-width','width']])$(id).onchange=e=>{ide[key]=cleanIde({...ide,[key]:key==='font'?Number(e.target.value):e.target.value})[key];if(key==='width')ide.split=ide.width==='editor'?65:ide.width==='results'?40:57;applyPreferences();if(key==='profile'){while(plots.length>profile().plots||plotPixels>profile().pixels){const c=plots.shift();plotPixels-=c.width*c.height;c.width=c.height=0;}plotIndex=plots.length-1;renderPlot();}saveIde();};
 function updateWorkbenchLayout(){const desktop=!document.body.dataset.focus&&ide.layout!=='tablet'&&matchMedia('(min-width:1180px)').matches;const consolePanel=$('panel-console'),inspector=document.querySelector('.inspection-panel'),grid=document.querySelector('.workbench-grid');if(desktop){if(consolePanel.parentNode!==grid)grid.append(consolePanel);consolePanel.classList.add('desktop-console');}else{if(consolePanel.parentNode!==inspector)inspector.insertBefore(consolePanel,inspector.querySelector('.tab-panel'));consolePanel.classList.remove('desktop-console');}showTab(activeTab==='console'&&desktop?'env':activeTab);}
 window.addEventListener('resize',()=>{if(initialized&&!purging)updateWorkbenchLayout();});
 function toggleFocus(which){const v=document.body.dataset.focus===which?'':which;document.body.dataset.focus=v;updateWorkbenchLayout();$('focus-editor').setAttribute('aria-pressed',String(v==='editor'));$('focus-results').setAttribute('aria-pressed',String(v==='results'));}
@@ -388,7 +497,7 @@ $('focus-editor').onclick=()=>toggleFocus('editor');$('focus-results').onclick=(
 $('storage-check').onclick=async()=>{try{const s=await navigator.storage.estimate();$('project-note').textContent=`Origine: ${formatSize(s.usage??0)} utilizzati / ${formatSize(s.quota??0)} stimati. Non è una quota garantita.`;}catch{$('project-note').textContent='Stima storage non disponibile. Esporta regolarmente i progetti.';}};
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('install-app').hidden=false;});$('install-app').onclick=async()=>{if(installPrompt){await installPrompt.prompt();installPrompt=null;$('install-app').hidden=true;}};
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js',{scope:'./'}).catch(()=>{$('pwa-note').textContent+=' Cache applicazione non disponibile.';});
-function refreshExplorer(entries){const list=$('explorer-files');list.replaceChildren();const source=$('import-source'),current=source.value;source.replaceChildren();for(const [f] of entries.slice().sort((a,b)=>a[0].localeCompare(b[0]))){const b=button(f,()=>{showTab('files');if(/\.r$/i.test(f))fileOperation('Apertura script…',async()=>openTab(decodeScript(await fileBytes(f)),f));else fileOperation('Anteprima…',async()=>viewFile(f,(await fileEntries()).find(x=>x[0]===f)?.[1]??0));},false);list.append(b);if(/\.(csv|tsv|txt)$/i.test(f)){const o=document.createElement('option');o.value=f;o.textContent=f;source.append(o);}}if([...source.options].some(o=>o.value===current))source.value=current;}
+function refreshExplorer(entries){const list=$('explorer-files');list.replaceChildren();const folders=new Map([['',list]]);const source=$('import-source'),current=source.value;source.replaceChildren();for(const [f] of entries.slice().sort((a,b)=>a[0].localeCompare(b[0]))){const b=button(f,()=>{showTab('files');if(/\.r$/i.test(f))fileOperation('Apertura script…',async()=>openTab(decodeScript(await fileBytes(f)),f));else fileOperation('Anteprima…',async()=>viewFile(f,(await fileEntries()).find(x=>x[0]===f)?.[1]??0));},false);const parts=f.split('/');b.textContent=parts.at(-1);let parent=list,path='';for(const part of parts.slice(0,-1)){path+=(path?'/':'')+part;if(!folders.has(path)){const folder=document.createElement('details'),label=document.createElement('summary');folder.className='folder-tree';folder.open=true;label.textContent=part;folder.append(label);parent.append(folder);folders.set(path,folder);}parent=folders.get(path);}parent.append(b);if(/\.(csv|tsv|txt)$/i.test(f)){const o=document.createElement('option');o.value=f;o.textContent=f;source.append(o);}}if([...source.options].some(o=>o.value===current))source.value=current;}
 $('explorer-import').onclick=()=>$('file-picker').click();for(const [id,t] of [['explorer-open-files','files'],['explorer-notebook','notebook'],['explorer-packages','packages'],['explorer-teaching','teaching']])$(id).onclick=()=>showTab(t);
 function applyFileFilter(){const q=$('file-filter').value.toLowerCase();for(const el of $('file-list').querySelectorAll('.resource-item'))el.hidden=!el.querySelector('strong').textContent.toLowerCase().includes(q);}
 $('file-filter').oninput=applyFileFilter;
@@ -420,7 +529,20 @@ function wizardCode(){const sep=$('import-sep').value;return importExpression($(
 $('import-code').onclick=()=>{try{insert(wizardCode());}catch(e){status(errText(e),true);}};$('import-wizard').onclick=()=>{try{execute(wizardCode());}catch(e){status(errText(e),true);}};$('import-detect').onclick=()=>fileOperation('Analisi intestazione…',async()=>{const f=$('import-source').value;if(!f)throw Error('Carica un CSV o TXT.');const line=dec.decode((await fileBytes(f)).subarray(0,8192)).split(/\r?\n/)[0];const choices=[',',';','\t'];const score=s=>line.split(s).length-1;const sep=choices.sort((a,b)=>score(b)-score(a))[0];if(score(sep)>0){$('import-sep').value=sep==='\t'?'tab':sep;if(sep===';')$('import-dec').value=',';}status('Suggerimento basato sulla prima riga; controlla i parametri.');});
 // Editor assistance is intentionally lightweight, avoids external code editors and JS eval.
 $('find-toggle').onclick=()=>{const p=$('find-panel');p.hidden=!p.hidden;$('find-toggle').setAttribute('aria-expanded',String(!p.hidden));if(!p.hidden)$('find-text').focus();};$('find-next').onclick=()=>{const q=$('find-text').value;if(!q)return;let n=editor.value.indexOf(q,editor.selectionEnd);if(n<0)n=editor.value.indexOf(q);if(n<0){status('Testo non trovato.');return;}editor.focus();editor.setSelectionRange(n,n+q.length);cursor();};$('replace-all').onclick=()=>{const q=$('find-text').value;if(!q)return;const v=editor.value.split(q).join($('replace-text').value);try{checkScript(v);editor.value=v;editor.dispatchEvent(new Event('input'));}catch(e){status(errText(e),true);}};
-function complete(){const prefix=editor.value.slice(0,editor.selectionStart).match(/[A-Za-z.][A-Za-z0-9._]*$/)?.[0]??'';const el=$('completion-list');el.replaceChildren();const words=[...new Set([...COMPLETIONS,...Array.from($('env-list').querySelectorAll('strong'),e=>e.textContent).filter(n=>/^[A-Za-z.][A-Za-z0-9._]*$/.test(n))])].filter(s=>s.toLowerCase().startsWith(prefix.toLowerCase())).slice(0,12);for(const w of words){const b=button(w,()=>{const a=editor.selectionStart-prefix.length;editor.setSelectionRange(Math.max(0,a),editor.selectionStart);insert(w);el.hidden=true;},false);b.addEventListener('pointerdown',e=>e.preventDefault());el.append(b);}el.hidden=!words.length;}
+async function complete(){
+  const source=editor.value,position=editor.selectionStart,context=completionContext(source,position);
+  let candidates=[...COMPLETIONS,...Array.from($('env-list').querySelectorAll('strong'),e=>e.textContent)];
+  if(ready&&!busy&&!notebookRunning)await exclusive('Completamento R…',async()=>{
+    try {const values=await raw(completionExpression(context));if(Array.isArray(values))candidates=context.kind==='word'?[...candidates,...values]:context.kind==='argument'?[...values,...candidates]:values;}
+    catch {if(context.kind==='column'||context.kind==='namespace')candidates=[];}
+  });
+  else if(context.kind==='column'||context.kind==='namespace')candidates=[];
+  if(editor.value!==source||editor.selectionStart!==position)return;
+  const el=$('completion-list');el.replaceChildren();
+  const words=[...new Set(candidates)].filter(s=>typeof s==='string'&&s.length<=200&&s.toLowerCase().startsWith(context.prefix.toLowerCase())).slice(0,30);
+  for(const word of words){const b=button(word,()=>{if(editor.value!==source){el.hidden=true;return;}editor.setSelectionRange(context.start,position);insert(completionText(word,context.kind));el.hidden=true;},false);b.addEventListener('pointerdown',e=>e.preventDefault());el.append(b);}
+  el.hidden=!words.length;if(!words.length)status('Nessun completamento disponibile per questo contesto.');
+}
 $('complete-code').onclick=complete;editor.addEventListener('keydown',e=>{if(e.ctrlKey&&e.code==='Space'){e.preventDefault();complete();}if(e.key==='Escape')$('completion-list').hidden=true;if(e.key==='Enter'&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.isComposing){const line=editor.value.slice(0,editor.selectionStart).split('\n').at(-1);e.preventDefault();insert('\n'+(line.match(/^\s*/)?.[0]??'')+(/[({]\s*$/.test(line)?'  ':''));}
   if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
   const pairs = {'(':')','[':']','{':'}','"':'"',"'":"'"};
@@ -449,7 +571,7 @@ $('complete-code').onclick=complete;editor.addEventListener('keydown',e=>{if(e.c
   }
 });
 
-$('syntax-check').onclick=()=>exclusive('Controllo sintattico…',async()=>{const code=checkScript(editor.value);const result=await r.evalRString(`base::tryCatch({base::parse(text=${rQuote(code)}); 'Sintassi R valida'}, error=function(e) base::conditionMessage(e))`);log(result,'info');if(result!=='Sintassi R valida'){status(result,true);return false;}status(result);});$('editor-help').onclick=()=>{const t=editor.value.slice(0,editor.selectionStart).match(/[A-Za-z.][A-Za-z0-9._]*$/)?.[0]??'';$('help-topic').value=t;showTab('help');if(t&&ready&&!busy)$('help-form').requestSubmit();};
+$('syntax-check').onclick=()=>exclusive('Controllo sintattico…',async()=>{const code=checkScript(editor.value);const result=await r.evalRString(`base::tryCatch({base::parse(text=${rQuote(code)}); 'Sintassi R valida'}, error=function(e) base::conditionMessage(e))`);log(result,'info');$('syntax-message').hidden=false;$('syntax-message').textContent=result;if(result!=='Sintassi R valida'){const line=result.match(/:(\d+):(\d+):/);if(line)selectEditorLine(Number(line[1]));status(result,true);return false;}status(result);});$('editor-help').onclick=()=>{const t=editor.value.slice(0,editor.selectionStart).match(/[A-Za-z.][A-Za-z0-9._]*$/)?.[0]??'';$('help-topic').value=t;showTab('help');if(t&&ready&&!busy)$('help-form').requestSubmit();};
 $('checkpoint').onclick=()=>{try{rememberTab();ide.history=cleanIde({...ide,history:[...ide.history,{name:activeScript,code:editor.value,time:new Date().toISOString()}]}).history;saveIde();status('Checkpoint creato.');}catch(e){status(errText(e),true);}};$('history-list').onclick=()=>{const el=$('checkpoints');el.replaceChildren();for(const h of [...ide.history].reverse())resource(el,h.name,h.time,[button('Ripristina',()=>openTab(h.code,h.name),false)]);if(!ide.history.length)empty(el,'Nessun checkpoint.');};
 // Catalog retrieved using the exact WebR 0.6.0 binary repository convention.
 function newerPackageVersion(candidate, current) {
@@ -585,46 +707,94 @@ $('library-cache-clear').onclick=()=>fileOperation('Cancellazione cache libreria
   $('library-cache-status').textContent='Cache svuotata e disattivata. Puoi riaprirla in questa sessione.';
 });
 $('plot-to-file').onclick=()=>fileOperation('Salvataggio grafico PNG…',async()=>{const canvas=plots[plotIndex];if(!canvas)throw Error('Nessun grafico selezionato.');const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw Error('Esportazione grafico non riuscita.');const path=`grafico-${Date.now()}.png`;await putLocalFile(path,new Uint8Array(await blob.arrayBuffer()));await persistFiles();await refreshFiles();});
-// Data viewer: preview bounded to 100x30, sorting/filtering only displayed rows.
-let viewerRows=[],viewerHead=[],viewerSort=-1,viewerAscending=true;
-
-function drawViewer(){
-  const query = $('viewer-filter').value.toLowerCase();
-  const rows = viewerRows.filter(row => row.some(cell => cell.text.toLowerCase().includes(query)));
-  if (viewerSort >= 0) {
-    rows.sort((left,right) => {
-      const a = left[viewerSort].rank, b = right[viewerSort].rank;
-      if (a === null || b === null) return Number(a === null) - Number(b === null);
-      return viewerAscending ? a - b : b - a;
-    });
-  }
-  const table = document.createElement('table'), header = table.createTHead().insertRow();
-  viewerHead.forEach((label,i) => {
-    const th = document.createElement('th');
-    th.scope = 'col';
-    if (i === viewerSort) th.setAttribute('aria-sort', viewerAscending ? 'ascending' : 'descending');
-    th.append(button(label, () => {
-      viewerAscending = viewerSort === i ? !viewerAscending : true;
-      viewerSort = i;
-      drawViewer();
-    }, false));
-    header.append(th);
+// R applies filters and ordering to the full object, then sends one bounded page.
+let viewerRows=[],viewerHead=[],viewerData=null,viewerOptions={page:0,columnPage:0,sort:0,ascending:true,query:''};
+function queryViewer(changes){
+  if(!ready||busy||notebookRunning)return;
+  const previous={...viewerOptions};
+  exclusive('Lettura dati…',async()=>{
+    viewerOptions={...viewerOptions,...changes};
+    try{await loadDataPage();}catch(e){viewerOptions=previous;throw e;}
   });
-  const body = table.createTBody();
-  for (const row of rows) {
-    const tr = body.insertRow();
-    for (const cell of row) tr.insertCell().textContent = cell.text;
-  }
-  $('viewer-content').replaceChildren(table);
-  $('viewer-info').textContent = `${rows.length}/${viewerRows.length} righe dell’anteprima · ${viewerHead.length} colonne (massimo 100 × 30)`;
 }
-$('viewer-filter').oninput=drawViewer;$('viewer-csv').onclick=()=>download(csvExport([viewerHead,...Array.from($('viewer-content').querySelectorAll('tbody tr'),tr=>Array.from(tr.cells,td=>td.textContent))]),'anteprima.csv','text/csv;charset=utf-8');$('viewer-stats').onclick=()=>execute(`summary(base::get(${rQuote(viewerName)},envir=.GlobalEnv))`);
+function drawViewer(){
+  if(!viewerData)return;
+  const table=document.createElement('table'),header=table.createTHead().insertRow();
+  viewerHead.forEach((label,i)=>{
+    const th=document.createElement('th'),column=viewerData.columnPage*30+i+1;
+    th.scope='col';if(column===viewerOptions.sort)th.setAttribute('aria-sort',viewerOptions.ascending?'ascending':'descending');
+    th.append(button(label,()=>queryViewer({sort:column,ascending:column===viewerOptions.sort?!viewerOptions.ascending:true,page:0})));
+    const info=document.createElement('small');info.textContent=viewerData.types[i]+' · NA '+viewerData.missing[i];th.append(info);header.append(th);
+  });
+  const body=table.createTBody();for(const row of viewerRows){const tr=body.insertRow();for(const cell of row)tr.insertCell().textContent=cell;}
+  $('viewer-content').replaceChildren(table);
+  const {total,columns,filtered,page,columnPage}=viewerData;
+  $('viewer-info').textContent=`${filtered} / ${total} righe · pagina ${page+1} / ${Math.max(1,Math.ceil(filtered/100))} · colonne ${columns?columnPage*30+1:0}–${columnPage*30+viewerHead.length} / ${columns}. Filtri e ordinamento sull’intero oggetto; celle visualizzate fino a 500 caratteri. NA calcolati prima del filtro.`;
+  for(const [id,unavailable] of [['viewer-prev',page===0],['viewer-next',(page+1)*100>=filtered],['viewer-columns-prev',columnPage===0],['viewer-columns-next',(columnPage+1)*30>=columns]]) {
+    $(id).dataset.unavailable=String(unavailable);$(id).disabled=unavailable||busy||!ready;
+  }
+}
+$('viewer-apply').onclick=()=>queryViewer({query:$('viewer-filter').value,page:0});
+$('viewer-filter').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('viewer-apply').click();}};
+$('viewer-prev').onclick=()=>queryViewer({page:Math.max(0,viewerOptions.page-1)});
+$('viewer-next').onclick=()=>queryViewer({page:viewerOptions.page+1});
+$('viewer-columns-prev').onclick=()=>queryViewer({columnPage:Math.max(0,viewerOptions.columnPage-1)});
+$('viewer-columns-next').onclick=()=>queryViewer({columnPage:viewerOptions.columnPage+1});
+$('viewer-csv').onclick=()=>download(csvExport([viewerHead,...viewerRows]),'pagina.csv','text/csv;charset=utf-8');
+$('viewer-stats').onclick=()=>execute(`summary(base::get(${rQuote(viewerName)},envir=.GlobalEnv))`);
+$('viewer-export').onclick=()=>exclusive('Esportazione dati filtrati…',async()=>{
+  const file=await r.evalRString("base::tempfile(fileext='.csv')");
+  try {
+    await r.evalRVoid(dataExportExpression(viewerName,viewerOptions,file));
+    checkedSize(await r.evalRNumber('base::as.numeric(base::file.info('+rQuote(file)+')$size)'));
+    download(new Uint8Array(await r.FS.readFile(file)),'dati.csv','text/csv;charset=utf-8');
+  }finally{await r.evalRVoid('base::unlink('+rQuote(file)+')');}
+});
 // Notebook cells are plain text and trusted explicit R execution. No arbitrary HTML or JS.
 function renderMarkup(host,source){const parsed=new DOMParser().parseFromString('<div xmlns="http://www.w3.org/1999/xhtml">'+markdownMarkup(source)+'</div>','application/xml');const tags=new Set(['p','h2','h3','h4','strong','code','math','mrow','mi','mn','mo','mtext','mspace','mfrac','msqrt','msub','msup','msubsup','mover']);const fragment=document.createDocumentFragment();function copy(n,parent){if(n.nodeType===3){parent.append(document.createTextNode(n.textContent));return;}if(n.nodeType!==1||!tags.has(n.localName))return;const el=n.namespaceURI==='http://www.w3.org/1998/Math/MathML'?document.createElementNS(n.namespaceURI,n.localName):document.createElement(n.localName);if(n.localName==='mspace')el.setAttribute('width','0.2em');if(n.localName==='p'&&n.getAttribute('class')==='formula')el.className='formula';for(const c of n.childNodes)copy(c,el);parent.append(el);}if(parsed.querySelector('parsererror')){host.textContent=source;return;}for(const n of parsed.documentElement.childNodes)copy(n,fragment);host.replaceChildren(fragment);}
-function renderNotebook(){const host=$('notebook-cells');host.replaceChildren();ide.cells.forEach((cell,i)=>{const article=document.createElement('article');article.className='notebook-cell';const h=document.createElement('div');h.className='cell-head';const strong=document.createElement('strong');strong.textContent=`${String(i+1).padStart(2,'0')} / ${cell.type==='r'?'Codice R':'Testo / Markdown e LaTeX'}`;h.append(strong);if(cell.type==='r')h.append(button('▶ Esegui',()=>runCell(i)));for(const [label,delta] of [['↑',-1],['↓',1]])h.append(button(label,()=>{const j=i+delta;if(j<0||j>=ide.cells.length)return;[ide.cells[i],ide.cells[j]]=[ide.cells[j],ide.cells[i]];renderNotebook();saveIde();},false));h.append(button('Elimina',()=>{if(confirm('Eliminare la cella?')){ide.cells.splice(i,1);renderNotebook();saveIde();}},false));const ta=document.createElement('textarea');ta.value=cell.source;ta.rows=cell.type==='r'?5:4;ta.maxLength=50000;ta.spellcheck=cell.type!=='r';ta.setAttribute('aria-label',`Cella ${i+1}`);ta.oninput=()=>{cell.source=ta.value;cell.output='';const out=article.querySelector('.cell-output');if(out)out.textContent='Non eseguita dopo modifica';saveIde();};article.append(h,ta);if(cell.type==='text'){const preview=document.createElement('div');preview.className='notebook-preview';renderMarkup(preview,cell.source);article.append(preview);ta.addEventListener('input',()=>renderMarkup(preview,ta.value));}if(cell.type==='r'){const printed=document.createElement('pre');printed.className='print-code';printed.textContent=cell.source;ta.addEventListener('input',()=>printed.textContent=ta.value);article.append(printed);const out=document.createElement('pre');out.className='cell-output';out.textContent=cell.output||'Non eseguita';article.append(out);}host.append(article);});ui();}
-function addCell(type){try{ide=cleanIde({...ide,cells:[...ide.cells,{type,source:type==='r'?'# Scrivi codice R\n':'# Titolo\n',output:''}]});renderNotebook();saveIde();}catch(e){status(errText(e),true);}}
-$('add-text-cell').onclick=()=>addCell('text');$('add-r-cell').onclick=()=>addCell('r');async function runCell(i){if(!ready||busy||purging)return false;const cell=ide.cells[i];if(!cell||cell.type!=='r')return false;if(!cell.source.trim())return true;let text='',ok=false;const code=cell.source;await execute(code,{stay:true,onResult:(s,success)=>{text=s;ok=success;}});if(cell.source===code&&ide.cells.includes(cell))cell.output=boundedText(text,12000);renderNotebook();saveIde();return ok;}
-$('run-notebook').onclick=async()=>{for(let i=0;i<ide.cells.length;i++){if(ide.cells[i].type==='r'){if(!await runCell(i))break;}}};$('save-notebook').onclick=()=>fileOperation('Salvataggio notebook…',async()=>{if((await fileEntries()).some(([path])=>path===IDE_FILE)&&!confirm('Sovrascrivere '+IDE_FILE+' con il notebook?'))return;await putLocalFile(IDE_FILE,enc.encode(JSON.stringify(cleanIde(ide))));await persistFiles();await refreshFiles();});$('notebook-html').onclick=()=>download(notebookHTML(ide.title,ide.cells),'notebook.html','text/html;charset=utf-8');$('notebook-r').onclick=()=>download(ide.cells.filter(c=>c.type==='r').map(c=>c.source).join('\n\n'),'notebook.R','text/plain;charset=utf-8');$('print-notebook').onclick=()=>{showTab('notebook');window.print();};
+function notebookEditButton(label,action,accessibleName) {
+  const control=button(label,action,false);
+  control.dataset.notebookEdit='';
+  control.disabled=notebookStructureLocked();
+  control.setAttribute('aria-label',accessibleName);
+  return control;
+}
+function renderNotebook(){const host=$('notebook-cells');host.replaceChildren();ide.cells.forEach((cell,i)=>{const article=document.createElement('article');article.className='notebook-cell';const h=document.createElement('div');h.className='cell-head';const strong=document.createElement('strong');strong.textContent=`${String(i+1).padStart(2,'0')} / ${cell.type==='r'?'Codice R':'Testo / Markdown e LaTeX'}`;h.append(strong);if(cell.type==='r')h.append(button('▶ Esegui',()=>runCell(i)));for(const [label,delta] of [['↑',-1],['↓',1]])h.append(notebookEditButton(label,()=>{if(notebookStructureLocked())return;const j=i+delta;if(j<0||j>=ide.cells.length)return;[ide.cells[i],ide.cells[j]]=[ide.cells[j],ide.cells[i]];for(const c of ide.cells)if(c.type==='r')c.stale=true;renderNotebook();saveIde();},label==='↑'?'Sposta cella in alto':'Sposta cella in basso'));h.append(notebookEditButton('Elimina',()=>{if(notebookStructureLocked())return;if(confirm('Eliminare la cella?')){ide.cells.splice(i,1);for(const c of ide.cells.slice(i))if(c.type==='r')c.stale=true;renderNotebook();saveIde();}},'Elimina cella'));const ta=document.createElement('textarea');ta.value=cell.source;ta.rows=cell.type==='r'?5:4;ta.maxLength=50000;ta.spellcheck=cell.type!=='r';ta.setAttribute('aria-label',`Cella ${i+1}`);ta.oninput=()=>{cell.source=ta.value;for(const following of ide.cells.slice(i))if(following.type==='r')following.stale=true;const note=article.querySelector('.cell-stale');if(note)note.textContent='Risultati da aggiornare: codice o celle precedenti modificati.';for(const [j,row] of Array.from(host.children).entries()){const status=row.querySelector('.cell-stale');if(status&&ide.cells[j]?.stale)status.textContent='Risultati da aggiornare: codice o celle precedenti modificati.';}saveIde();};article.append(h,ta);if(cell.type==='text'){const preview=document.createElement('div');preview.className='notebook-preview';renderMarkup(preview,cell.source);article.append(preview);ta.addEventListener('input',()=>renderMarkup(preview,ta.value));}if(cell.type==='r'){const printed=document.createElement('pre');printed.className='print-code';printed.textContent=cell.source;ta.addEventListener('input',()=>printed.textContent=ta.value);article.append(printed);const out=document.createElement('pre');out.className='cell-output';out.textContent=cell.output||'Non eseguita';const note=document.createElement('p');note.className='cell-stale';note.textContent=cell.stale?'Risultati da aggiornare: codice o celle precedenti modificati.':'';article.append(note,out);const figures=document.createElement('div');figures.className='cell-figures';for(const [j,src] of (cell.images??[]).entries()){const figure=document.createElement('figure'),image=document.createElement('img'),caption=document.createElement('figcaption');image.src=src;image.alt='Figura '+(i+1)+'.'+(j+1);caption.textContent=image.alt;figure.append(image,caption);figures.append(figure);}article.append(figures);}host.append(article);});ui();}
+function addCell(type){if(notebookStructureLocked())return;try{ide=cleanIde({...ide,cells:[...ide.cells,{type,source:type==='r'?'# Scrivi codice R\n':'# Titolo\n',output:''}]});renderNotebook();saveIde();}catch(e){status(errText(e),true);}}
+$('add-text-cell').onclick=()=>addCell('text');
+$('add-r-cell').onclick=()=>addCell('r');
+async function runCell(i,sequence=false) {
+  if (!ready || busy || purging || starting || projectChanging || (notebookRunning && !sequence)) return false;
+  const cell=ide.cells[i];
+  if (!cell || cell.type!=='r') return false;
+  if (!cell.source.trim()) return true;
+  let text='',ok=false,figures=[];
+  const code=cell.source;
+  await execute(code,{stay:true,notebook:sequence,onResult:(s,success,images=[])=>{text=s;ok=success;figures=images;}});
+  if (purging) return false;
+  if (cell.source===code && ide.cells.includes(cell)) {cell.output=boundedText(text,12000);cell.stale=false;let used=ide.cells.filter(c=>c!==cell).reduce((n,c)=>n+(c.images??[]).reduce((m,x)=>m+x.length,0),0);cell.images=figures.filter(src=>{if(used+src.length>MAX_NOTEBOOK_IMAGES){log('Limite figure notebook raggiunto: esporta le figure dal pannello Grafici.','warning');return false;}used+=src.length;return true;});for(const following of ide.cells.slice(ide.cells.indexOf(cell)+1))if(following.type==='r')following.stale=true;}
+  renderNotebook();
+  saveIde();
+  return ok;
+}
+async function runNotebook() {
+  if (!ready || notebookStructureLocked()) return;
+  notebookRunning=true;
+  ui();
+  // The run owns its original sequence; structural edits stay disabled until
+  // every awaited cell finishes, including the gaps between executions.
+  const sequence=ide.cells.filter(cell=>cell.type==='r');
+  try {
+    for (const cell of sequence) {
+      if (!await runCell(ide.cells.indexOf(cell),true)) break;
+    }
+  } finally {
+    notebookRunning=false;
+    ui();
+  }
+}
+$('run-notebook').onclick=runNotebook;
+$('save-notebook').onclick=()=>fileOperation('Salvataggio notebook…',async()=>{if((await fileEntries()).some(([path])=>path===IDE_FILE)&&!confirm('Sovrascrivere '+IDE_FILE+' con il notebook?'))return;await putLocalFile(IDE_FILE,enc.encode(JSON.stringify(cleanIde(ide))));await persistFiles();await refreshFiles();});$('notebook-html').onclick=()=>download(notebookHTML(ide.title,ide.cells),'notebook.html','text/html;charset=utf-8');$('notebook-r').onclick=()=>download(ide.cells.filter(c=>c.type==='r').map(c=>c.source).join('\n\n'),'notebook.R','text/plain;charset=utf-8');$('print-notebook').onclick=()=>{showTab('notebook');window.print();};
 const exercises={descriptive:{text:'Statistica descrittiva. Calcola media, deviazione standard e istogramma di x. Salva la media in m.',code:'x <- c(12, 15, 18, 21, 24)\n# Completa qui\n',test:'exists("m") && isTRUE(all.equal(m, 18))'},regression:{text:'Stima la regressione lineare mpg ~ wt su mtcars. Conserva il modello in fit e interpreta il coefficiente.',code:'data(mtcars)\n# fit <- ...\n',test:'exists("fit") && inherits(fit, "lm") && isTRUE(all.equal(unname(coef(fit)[2]), unname(coef(lm(mpg ~ wt, data=mtcars))[2])))'},custom:{text:'',code:'',test:''}};
 function loadExercise(key){const x=exercises[key]??exercises.custom;$('exercise-text').value=x.text;$('exercise-code').value=x.code;$('exercise-test').value=x.test;$('exercise-result').textContent='';}
 function exerciseSnapshot(){return {format:'Lab_R-exercise',version:1,text:$('exercise-text').value.slice(0,12000),code:checkScript($('exercise-code').value.slice(0,50000)),test:checkScript($('exercise-test').value.slice(0,10000))};}
@@ -659,5 +829,74 @@ async function buildRepro(action='show'){
 $('repro-build').onclick=()=>fileOperation('Calcolo SHA-256 e sessionInfo…',()=>buildRepro());
 $('repro-save').onclick=()=>fileOperation('Salvataggio manifesto…',()=>buildRepro('save'));
 $('repro-download').onclick=()=>fileOperation('Preparazione manifesto…',()=>buildRepro('download'));
+
+// Workspace navigation and presentation; all user text stays in textContent.
+let commandMode='commands',commandReturn=null;
+const commands=[
+  ['Esegui script','run-all'],['Esegui riga o selezione','run-selection'],['Nuovo script','new-script'],
+  ['Apri script','open-script'],['Scarica script','save-script'],['Carica file e dati','import-files'],
+  ['Backup progetto ZIP','project-backup'],['Verifica sintassi','syntax-check'],['Completa codice','complete-code'],
+  ['Vai a riga','go-line'],['Cerca negli script','search-scripts'],['Crea checkpoint','checkpoint'],
+  ['Editor a schermo intero','focus-editor'],['Risultati a schermo intero','focus-results'],
+  ['Dati e oggetti','tab-env'],['Grafici','tab-plots'],['File','tab-files'],['Notebook','tab-notebook'],
+  ['Pacchetti','tab-packages'],['Riproducibilità','tab-repro'],['Documentazione R','tab-help'],
+];
+function openCommands(mode='commands'){
+  if(purging)return;
+  commandMode=mode;commandReturn=document.activeElement;
+  $('command-title').textContent=mode==='scripts'?'Cerca negli script aperti':'Comandi';
+  $('command-query').placeholder=mode==='scripts'?'Testo da cercare…':'Cerca un comando…';
+  $('command-query').value='';$('command-dialog').showModal();renderCommands();$('command-query').focus();
+}
+function closeCommands(){ $('command-dialog').close();commandReturn?.focus?.(); }
+function renderCommands(){
+  const host=$('command-results'),q=$('command-query').value;host.replaceChildren();
+  if(commandMode==='scripts') {
+    try{rememberTab();}catch(e){empty(host,errText(e));return;}
+    const results=searchScripts(ide.tabs,q);
+    for(const result of results)resource(host,`${result.name}:${result.line}`,result.text,[button('Apri',()=>{
+      closeCommands();activateScript(result.name);$('quick-editor').click();editor.setSelectionRange(result.start,result.end);scrollEditorLine(result.line);cursor();
+    },false)]);
+    if(!results.length)empty(host,q?'Nessuna corrispondenza negli script aperti.':'Cerca nelle bozze di tutti gli script aperti.');
+  } else {
+    for(const [label,id] of commands.filter(([label])=>label.toLocaleLowerCase().includes(q.toLocaleLowerCase()))) {
+      const target=$(id),control=button(label,()=>{closeCommands();target.click();},false);
+      control.disabled=target.disabled;host.append(control);
+    }
+    if(!host.children.length)empty(host,'Nessun comando corrispondente.');
+  }
+}
+document.addEventListener('click',e=>{for(const menu of document.querySelectorAll('details.tool-menu[open]')){if(!menu.contains(e.target)||e.target.closest('button'))menu.open=false;}});
+$('command-open').onclick=()=>openCommands();$('search-scripts').onclick=()=>openCommands('scripts');
+$('command-close').onclick=closeCommands;$('command-query').oninput=renderCommands;
+$('command-query').onkeydown=e=>{if(e.key==='ArrowDown'){e.preventDefault();$('command-results').querySelector('button:not(:disabled)')?.focus();}if(e.key==='Enter'){e.preventDefault();$('command-results').querySelector('button:not(:disabled)')?.click();}};
+document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(!$('command-dialog').open)openCommands();}});
+function scrollEditorLine(line){editor.scrollTop=Math.max(0,(line-4)*(parseFloat(getComputedStyle(editor).lineHeight)||24));syncScroll();}
+function selectEditorLine(line){const lines=editor.value.split('\n'),n=Math.max(1,Math.min(lines.length,line));const start=lines.slice(0,n-1).reduce((sum,text)=>sum+text.length+1,0);editor.focus();editor.setSelectionRange(start,start+lines[n-1].length);scrollEditorLine(n);cursor();}
+$('go-line').onclick=()=>{const value=prompt('Numero di riga');if(value!==null&&/^\d+$/.test(value.trim()))selectEditorLine(Number(value));};
+$('expand-plot').onclick=()=>{
+  const canvas=plots[plotIndex];if(!canvas)return;
+  const img=document.createElement('img');img.src=canvas.toDataURL('image/png');img.alt='Grafico R '+(plotIndex+1);
+  $('plot-large').replaceChildren(img);$('plot-size').textContent=`${canvas.width} × ${canvas.height} pixel · dimensioni originali disponibili nel PNG`;
+  $('plot-dialog').showModal();
+};
+$('plot-dialog-close').onclick=()=>$('plot-dialog').close();
+$('plot-dialog').addEventListener('close',()=>{$('plot-large').replaceChildren();});
+function applySplit(){
+  document.body.style.setProperty('--editor-share',ide.split+'fr');
+  document.body.style.setProperty('--results-share',(100-ide.split)+'fr');
+  $('workspace-divider').setAttribute('aria-valuenow',String(ide.split));
+}
+const divider=$('workspace-divider');let dragging=false;
+function moveDivider(event){
+  if(!dragging)return;
+  const rect=document.querySelector('.workbench-grid').getBoundingClientRect();
+  const width=document.querySelector('.explorer-panel').getBoundingClientRect().width;
+  ide.split=Math.max(30,Math.min(70,Math.round((event.clientX-rect.left-width)/(rect.width-width-10)*100)));applySplit();
+}
+divider.addEventListener('pointerdown',e=>{if(purging||projectChanging)return;dragging=true;divider.setPointerCapture(e.pointerId);moveDivider(e);});
+divider.addEventListener('pointermove',moveDivider);
+for(const type of ['pointerup','pointercancel','lostpointercapture'])divider.addEventListener(type,()=>{if(dragging){dragging=false;saveIde();}});
+divider.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)||purging)return;e.preventDefault();ide.split=e.key==='Home'?30:e.key==='End'?70:Math.max(30,Math.min(70,ide.split+(e.key==='ArrowLeft'?-2:2)));applySplit();saveIde();});
 
 init().catch(e=>{status('Avvio interfaccia non riuscito: '+boundedText(errText(e)),true);});

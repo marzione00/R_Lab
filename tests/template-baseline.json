@@ -1,0 +1,11 @@
+{
+  "source_zip_sha256": "ca46d785ed7eeb2a4017c34be999aa28ed451327a84e166c267a029390a56ce4",
+  "sha256": {
+    "assets/workbench.css": "d436f39fd402cb31f46094f7ecc6b1147fe50019332d5c22936a478f3652ddd8",
+    "assets/mark.svg": "95e89c01f943b87e19c6653a087d23dd3239271fef0dd69c4e4ae08f2ce121c6",
+    "assets/icon-192.png": "b12639fc9a772a5a0f6650a2c3a4a96e697ac00adc997c36065deb22c0c773fc",
+    "assets/icon-512.png": "0e6a9712cc352c395efa5fefa3f6289c43ff33a6d495f574b4822f10d6f32cde",
+    "manifest.webmanifest": "af6fae49b5e6d6055698912f4ad30a57e039ab4a332471e028f5cf7c60af59e3",
+    "index.html:normalized": "7c1f81d1048c8d3fc7e71715490ecf1df2f8f4708e77945a4358bf623696fff9"
+  }
+}

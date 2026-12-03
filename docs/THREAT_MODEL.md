@@ -1,4 +1,4 @@
-# Modello delle minacce — Lab_R 2.0.1
+# Modello delle minacce — Lab_R 2.0.2
 
 ## Confini e asset
 

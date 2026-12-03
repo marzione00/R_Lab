@@ -1,11 +1,11 @@
 // Cache only the fixed shell. R, packages and user files have their own lifecycles.
 const scope = self.registration.scope;
 const prefix = 'lab-r-shell-' + new URL(scope).pathname + ':';
-const cacheName = prefix + '2.0.1-licenze';
+const cacheName = prefix + '2.1.0-workbench';
 const paths = [
   './', 'index.html', 'manifest.webmanifest', 'assets/app.mjs', 'assets/core.mjs',
   'assets/security.mjs', 'assets/storage.mjs', 'assets/zip.mjs', 'assets/advanced.mjs',
-  'assets/workbench.css', 'assets/mark.svg', 'assets/icon-192.png', 'assets/icon-512.png',
+  'assets/workbench.css', 'assets/workspace.css', 'assets/workspace.mjs', 'assets/mark.svg', 'assets/icon-192.png', 'assets/icon-512.png',
 ];
 const shellURLs = new Set(paths.map(path => new URL(path, scope).href));
 let loadingShell;

@@ -138,6 +138,7 @@ cat('QA-updated')
         # Also exercise deletion while R is running and the cache is unmounted.
         cache("clear", "Cache svuotata")
         cache("open", "Cache montata")
+        page.get_by_text('Script e progetto', exact=True).click()
         page.locator("#purge-data").click()
         expect(page.locator("#status")).to_contain_text("Dati locali di Lab_R cancellati", timeout=20000)
         names = page.evaluate("indexedDB.databases().then(rows => rows.map(row => row.name))")

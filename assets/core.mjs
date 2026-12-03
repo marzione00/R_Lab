@@ -24,4 +24,29 @@ export function scriptName(value) {
 }
 export function packageNames(s) {const list=[...new Set(String(s).split(/[,\s]+/).filter(Boolean))];if(!list.length||list.length>50||list.some(p=>! /^[A-Za-z][A-Za-z0-9.]*$/.test(p)||p.length>100))throw new Error('Inserisci nomi validi di pacchetti R, separati da virgola.');return list;}
 export function selectedCode(value,start,end){ if(start!==end)return value.slice(start,end);const a=start===0?0:value.lastIndexOf('\n',start-1)+1;let b=value.indexOf('\n',start);if(b<0)b=value.length;return value.slice(a,b); }
-export function tokenize(code){const out=[];const re=/(#[^\n]*|"(?:\\[\s\S]|[^"\\])*"?|'(?:\\[\s\S]|[^'\\])*'?|`(?:\\[\s\S]|[^`\\])*`?|\b(?:0x[0-9a-fA-F]+|(?:\d+(?:\.\d*)?)(?:[eE][+-]?\d+)?L?)\b|\b(?:if|else|for|while|repeat|function|in|next|break|TRUE|FALSE|NULL|NA(?:_integer_|_real_|_complex_|_character_)?|NaN|Inf)\b|[A-Za-z.][A-Za-z0-9._]*(?=\s*\()|%[^%\n]*%|<<-|<-|->>|->|\|>|:::{0,1}|==|!=|<=|>=|&&|\|\||[+*/^~$=<>!&|:-])/g;let pos=0;for(const m of code.matchAll(re)){if(m.index>pos)out.push(['',code.slice(pos,m.index)]);const s=m[0];const cls=s[0]==='#'?'comment':/^['"`]/.test(s)?'string':/^\d/.test(s)?'number':/^(if|else|for|while|repeat|function|in|next|break|TRUE|FALSE|NULL|NA(?:_integer_|_real_|_complex_|_character_)?|NaN|Inf)$/.test(s)?'keyword':/^[A-Za-z.]/.test(s)?'function':'operator';out.push([cls,s]);pos=m.index+s.length;}if(pos<code.length)out.push(['',code.slice(pos)]);return out;}
+export function tokenize(code) {
+  const out = [];
+  // Consume every identifier once. Requiring a following '(' inside this
+  // alternative made long plain identifiers trigger quadratic backtracking.
+  const re = /(#[^\n]*|"(?:\\[\s\S]|[^"\\])*"?|'(?:\\[\s\S]|[^'\\])*'?|`(?:\\[\s\S]|[^`\\])*`?|\b(?:0x[0-9a-fA-F]+|(?:\d+(?:\.\d*)?)(?:[eE][+-]?\d+)?L?)\b|[A-Za-z.][A-Za-z0-9._]*|%[^%\n]*%|<<-|<-|->>|->|\|>|:::{0,1}|==|!=|<=|>=|&&|\|\||[+*/^~$=<>!&|:-])/g;
+  const keyword = /^(if|else|for|while|repeat|function|in|next|break|TRUE|FALSE|NULL|NA(?:_integer_|_real_|_complex_|_character_)?|NaN|Inf)$/;
+  let pos = 0;
+  for (const match of code.matchAll(re)) {
+    if (match.index > pos) out.push(['', code.slice(pos, match.index)]);
+    const text = match[0];
+    let kind = 'operator';
+    if (text[0] === '#') kind = 'comment';
+    else if (/^['"`]/.test(text)) kind = 'string';
+    else if (/^\d/.test(text)) kind = 'number';
+    else if (keyword.test(text)) kind = 'keyword';
+    else if (/^[A-Za-z.]/.test(text)) {
+      let next = match.index + text.length;
+      while (next < code.length && /\s/.test(code[next])) next++;
+      kind = code[next] === '(' ? 'function' : '';
+    }
+    out.push([kind, text]);
+    pos = match.index + text.length;
+  }
+  if (pos < code.length) out.push(['', code.slice(pos)]);
+  return out;
+}

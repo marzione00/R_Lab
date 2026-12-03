@@ -1,0 +1,5 @@
+# Versioni dell'ambiente della revisione 2.0.2 (Python 3.12).
+# Installare separatamente il browser: python -m playwright install chromium
+playwright==1.62.0
+pyee==13.0.1
+greenlet==3.5.5

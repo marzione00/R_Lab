@@ -24,7 +24,7 @@ Dopo il primo commit, Settings → Rules → Rulesets / Branches: creare una reg
 
 ## 4. Integrità e release
 
-Prima di pubblicare: `python3 tools/verify_release.py`, `node --test tests/*.test.mjs` e `python3 tests/browser.test.py` (Playwright/Chromium già installati o disponibili in un ambiente di test). Conservare il ZIP e il suo SHA-256 in un luogo fidato, separato dalla repository. Creare tag `v2.0.1` e registrare commit. Se si modificano i file, ricalcolare SRI per CSS/entrypoint e manifesto SHA-256 con `python3 tools/verify_release.py --refresh` solo dopo revisione. Il manifesto non è una firma e non autentica i CDN.
+Prima di pubblicare: `python3 tools/verify_release.py`, `node --test tests/*.test.mjs` e `python3 tests/browser.test.py` (Playwright/Chromium già installati o disponibili in un ambiente di test). Conservare il ZIP e il suo SHA-256 in un luogo fidato, separato dalla repository. Creare tag `v2.0.2` e registrare commit. Se si modificano i file, ricalcolare SRI per CSS/entrypoint e manifesto SHA-256 con `python3 tools/verify_release.py --refresh` solo dopo revisione. Il manifesto non è una firma e non autentica i CDN.
 
 Il runtime verificato è incluso in `vendor/webr/` e va pubblicato sotto la stessa origine di `index.html`. Il repository dei pacchetti è esterno. Identità dell’archivio upstream, hash e licenze sono in README e NOTICE.
 
@@ -40,6 +40,6 @@ Nessun workflow personalizzato è incluso. Le attività R degli studenti non att
 
 Documentazione ufficiale: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches ; https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-security-and-analysis-settings-for-your-repository ; https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits ; https://docs.github.com/en/billing/concepts/product-billing/github-actions .
 
-## Distribuzione 2.0.1
+## Distribuzione 2.0.2
 
 Pubblicare anche `manifest.webmanifest`, `sw.js` e icone. Controllare che lo scope del service worker sia soltanto la directory del laboratorio. Incrementare il nome della cache dello shell per ogni release; non cacheare risposte arbitrarie o dati degli studenti. Preferire origine HTTPS dedicata; la cache libreria IDBFS è sperimentale e non si abilita su percorsi GitHub Pages condivisi. Verificarne cancellazione e compatibilità prima di proporla agli studenti.
