@@ -1,0 +1,5 @@
+html { background: #0c0b09; color: #d8cfbd; font: 1.1rem/1.6 system-ui, sans-serif; }
+body { margin: 0; }
+main { max-width: 36rem; margin: 15vh auto; padding: 0 1.25rem; }
+h1 { color: #f5b041; font-size: 1.8rem; }
+a { color: #f5b041; }

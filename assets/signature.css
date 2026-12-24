@@ -1,5 +1,0 @@
-/* Author and licence, at the bottom of every page; in the laboratories one line under the panels. */
-.signature { border-top: 1px solid var(--line); background: var(--deep, var(--surface)); color: var(--muted); font-size: .9rem; } .signature > div { max-width: 1240px; margin: 0 auto; padding: 16px clamp(14px, 3vw, 24px); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 24px; } .signature p { margin: 0; } .signature strong { color: var(--ink); font-weight: 600; }
-.signature nav { display: flex; flex-wrap: wrap; gap: 4px 20px; } .signature a { color: var(--gold); } .signature div a { display: inline-block; padding: 4px 0; }
-.signature.slim { flex: none; font-size: .78rem; line-height: 1; } .signature.slim a { display: block; padding: 7px 12px 6px; text-align: center; color: var(--muted); text-decoration: none; } .signature.slim a:hover, .signature.slim a:focus-visible { color: var(--gold); text-decoration: underline; } .signature.slim a:focus-visible { outline-offset: -3px; }
-@media (max-height: 480px) { .signature.slim { display: none; } }

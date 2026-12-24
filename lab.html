@@ -2,124 +2,22 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<!-- The policy also covers the engines: their workers start from this page and inherit it. No code built
-from text, no site except this one and, for the packages of Python, the distribution of Pyodide. The worker of R is a file
-of the site and does not inherit it: assets/r-worker.js confines it. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'self' https://cdn.jsdelivr.net/pyodide/v314.0.8/full/; worker-src 'self' blob:; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types default">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="author" content="Marzio De Corato">
-<meta name="theme-color" content="#0c0b09">
-<meta name="color-scheme" content="dark light">
-<meta name="description" content="Laboratorio di programmazione nel browser: R, Python, C++, Java, assembly x86 e ARM.">
-<title>Laboratorio di programmazione · Ars Programmandi</title>
-<link rel="license" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
-<script src="assets/recover.js" integrity="sha384-iDCXiIRB8y5tntWjGs0212ZKt2BemSMnwKO/a2dPjqcbH1wg6cA0+PG/zZpbrCtx"></script>
-<script src="assets/guard.js" integrity="sha384-NNX8yWFrkSUz/P5Z1gHMy+qg2RC84uuCX2EbiOLVcYrgVMQ7H5/9TFRDnNslmqUP"></script>
-<script src="assets/theme.js" integrity="sha384-4vsUfm17SZEwgOstH2m81z2/5r8vL5Stv5Av4cL9CqHLjNe9qmFRBPUJuM+AjbtG"></script>
-<link rel="stylesheet" href="assets/fonts.css" integrity="sha384-2fe4Cal4MPdVH6d2bqchMKDV4eU/t0CMkeVirBX6k7rpBObot8IEVi80UyNzCnbP">
-<link rel="stylesheet" href="assets/theme.css" integrity="sha384-nMAQZXvvwK5rtbakgfZcvQc8Qu7AQefyWqIjHrm3r1VPJ6BjvzuW9w9iknzko1t/">
-<link rel="stylesheet" href="assets/lab/lab.css" integrity="sha384-+KeBSuvrhbjWwUeTh/H7T1CT9qxaMxBtPGh8hAuIzV+is0PniBLR1FQaorx74UTQ">
-<link rel="stylesheet" href="assets/lab/study.css" integrity="sha384-kow5/tUrbhgZunu+6aV3CKTMMkttflE5SAEQOp5Nr/xJjTJkzyyP+p8cb+jxJCDw">
-<link rel="stylesheet" href="assets/lab/trace.css" integrity="sha384-rEstxyP9hDao1cM2MdBlXNLblBGe3fUkzh1EtBPbNrI02jOMHqKpFvkHYEfRw7qv">
-<link rel="stylesheet" href="assets/signature.css" integrity="sha384-mclxAVskH3kxN3LUFc3qXBb9FnitghQ9TNwFbUdjIGKaulj7Y4UlccKQTTbZcDTs">
-<script type="module" src="assets/lab/app.mjs" integrity="sha384-FLPYB6Z5CXzstREwS+jvw9UwP298C6jbny5laBwzo+NMtLjEExatI56GW/jqSFCQ"></script>
+<title>Ars Programmandi ha un nuovo indirizzo</title>
+<link rel="canonical" href="https://marzione00.github.io/Ars_Programmandi/lab.html">
+<link rel="stylesheet" href="nuovo-indirizzo.css">
+<script defer src="nuovo-indirizzo.js"></script>
+<noscript><meta http-equiv="refresh" content="0; url=https://marzione00.github.io/Ars_Programmandi/lab.html"></noscript>
 </head>
 <body>
-<a class="skip" href="#editor">Vai all’editor</a>
-<header class="top">
-  <a class="brand" href="./"><img src="assets/mark.svg" width="32" height="32" alt=""><span>Ars <strong>Programmandi</strong></span></a>
-  <h1 id="title" class="sr-only">Laboratorio di programmazione</h1>
-  <nav id="languages" class="languages" aria-label="Linguaggio"></nav>
-  <button type="button" id="theme" class="quiet">Tema chiaro</button>
-</header>
-<p id="elsewhere" class="notice" role="alert" hidden><span id="elsewhere-text">Questo laboratorio è aperto anche in un’altra scheda, che sta salvando il lavoro. Qui le modifiche non vengono salvate.</span> <button type="button" id="save-here">Salva da questa scheda</button> <button type="button" id="keep-here" hidden>Conserva questa copia</button></p>
-<p id="frame-notice" class="notice" hidden></p>
-<main id="lab" data-area="study">
-  <section id="study" class="area" aria-label="Studio">
-    <div class="tabs"><div role="tablist" aria-label="Studio">
-      <button type="button" role="tab" id="tab-path" aria-controls="panel-path" aria-selected="true">Percorso</button>
-      <button type="button" role="tab" id="tab-examples" aria-controls="panel-examples" aria-selected="false" tabindex="-1">Esempi</button>
-      <button type="button" role="tab" id="tab-files" aria-controls="panel-files" aria-selected="false" tabindex="-1">File</button>
-      <button type="button" role="tab" id="tab-guide" aria-controls="panel-guide" aria-selected="false" tabindex="-1">Guida</button>
-    </div></div>
-    <div id="panel-path" class="panel" role="tabpanel" aria-labelledby="tab-path" tabindex="0"><p class="empty">Caricamento del percorso…</p></div>
-    <div id="panel-examples" class="panel" role="tabpanel" aria-labelledby="tab-examples" tabindex="0" hidden><p class="empty">Caricamento degli esempi…</p></div>
-    <div id="panel-files" class="panel" role="tabpanel" aria-labelledby="tab-files" tabindex="0" hidden>
-      <h2>File</h2>
-      <p>I file restano in questo browser. Scarica il progetto per conservarne una copia.</p>
-      <div class="tools">
-        <button type="button" id="file-new">Nuovo file</button>
-        <button type="button" id="file-upload">Carica dal dispositivo</button>
-        <button type="button" id="project-download">Scarica progetto ZIP</button>
-        <button type="button" id="project-open">Apri progetto ZIP</button>
-      </div>
-      <div id="file-list"></div>
-      <h3>Dati nel browser</h3>
-      <p>Il comando cancella i file dei sei laboratori conservati da questo browser e le copie dei motori. Il banco di analisi di R ha un comando proprio.</p>
-      <button type="button" id="erase">Cancella i dati locali</button>
-      <input type="file" id="file-picker" multiple hidden>
-      <input type="file" id="project-picker" accept=".zip,application/zip" hidden>
-    </div>
-    <div id="panel-guide" class="panel" role="tabpanel" aria-labelledby="tab-guide" tabindex="0" hidden></div>
-  </section>
-  <section id="code" class="area" aria-label="Codice">
-    <div class="file-tabs" id="file-tabs" role="group" aria-label="File aperti"></div>
-    <div class="tools run-tools">
-      <button type="button" id="run" class="primary">Esegui</button>
-      <button type="button" id="stop" hidden>Ferma</button>
-      <button type="button" id="check" hidden>Verifica esercizio</button>
-      <span id="debug-tools" class="tools" hidden>
-        <button type="button" id="watch">Al rallentatore</button>
-        <button type="button" id="step">Passo</button>
-        <button type="button" id="back">Indietro</button>
-        <button type="button" id="resume">Riprendi</button>
-        <button type="button" id="breakpoint">Punto di arresto</button>
-      </span>
-    </div>
-    <div id="editor-host" class="editor"></div>
-    <div class="symbols" id="symbols" role="group" aria-label="Simboli"></div>
-    <div class="status-line">
-      <span id="cursor">Riga 1, colonna 1</span>
-      <span id="editor-keys">Ctrl/⌘ Invio: esegui · Esc e Tab: esci dall’editor</span>
-      <span id="saved">Salvato nel browser</span>
-    </div>
-  </section>
-  <section id="result" class="area" aria-label="Risultato">
-    <div class="tabs"><div role="tablist" aria-label="Risultato">
-      <button type="button" role="tab" id="tab-output" aria-controls="panel-output" aria-selected="true">Uscita</button>
-      <button type="button" role="tab" id="tab-inspector" aria-controls="panel-inspector" aria-selected="false" tabindex="-1" hidden>Passo passo</button>
-      <button type="button" role="tab" id="tab-input" aria-controls="panel-input" aria-selected="false" tabindex="-1">Ingresso</button>
-      </div>
-      <div class="tools"><button type="button" id="widen" class="quiet" hidden>Allarga il disegno</button><button type="button" id="stop-here" hidden>Ferma</button><button type="button" id="clear" class="quiet">Pulisci</button></div>
-    </div>
-    <p id="status" class="status" role="status">Caricamento del laboratorio…</p>
-    <div id="panel-output" class="panel" role="tabpanel" aria-labelledby="tab-output">
-      <div id="output" class="output" role="log" aria-label="Uscita del programma" tabindex="0"></div>
-      <form id="answer" class="line-form" hidden><label for="answer-field">Il programma aspetta un valore</label><input id="answer-field" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="submit" class="primary">Invia</button><button type="button" id="answer-end" title="Come Ctrl+D in un terminale">Fine dell’ingresso</button></form>
-      <form id="console" class="line-form" hidden><label for="console-field">Console</label><input id="console-field" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="20000"><button type="submit">Invia</button></form>
-      <div id="notes" hidden></div>
-    </div>
-    <div id="panel-inspector" class="panel" role="tabpanel" aria-labelledby="tab-inspector" tabindex="0" hidden>
-      <div class="tools near-steps" id="near-steps" hidden></div>
-      <div id="inspector"></div>
-    </div>
-    <div id="panel-input" class="panel" role="tabpanel" aria-labelledby="tab-input" hidden>
-      <label for="input-field">Valori da dare al programma, uno per riga</label>
-      <textarea id="input-field" rows="6" maxlength="100000" spellcheck="false"></textarea>
-      <p>Il programma li legge come se fossero scritti dalla tastiera. Se ne servono altri, il laboratorio li chiede durante l’esecuzione.</p>
-    </div>
-  </section>
+<main>
+<h1>Ars Programmandi</h1>
+<p>Il sito ha un nuovo indirizzo. I lavori salvati in questo browser si ritrovano lì.</p>
+<p><a id="nuovo" href="https://marzione00.github.io/Ars_Programmandi/lab.html">Vai al nuovo indirizzo</a></p>
+<p lang="en">The site has a new address. The work saved in this browser is found there.</p>
 </main>
-<footer class="signature slim"><a href="crediti.html" target="_blank" rel="noopener"><strong>Marzio De Corato</strong> · Licenza CC BY-NC-SA 4.0</a></footer>
-<nav class="areas-bar" aria-label="Parti del laboratorio">
-  <button type="button" data-area="study" aria-pressed="true">Percorso</button>
-  <button type="button" data-area="code" aria-pressed="false">Codice</button>
-  <button type="button" data-area="result" aria-pressed="false">Risultato</button>
-</nav>
-<noscript><p class="notice">Il laboratorio esegue i programmi nel browser e richiede JavaScript.</p></noscript>
 </body>
 </html>
