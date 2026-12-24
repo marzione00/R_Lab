@@ -2,99 +2,22 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types default">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="author" content="Marzio De Corato">
-<meta name="theme-color" content="#0c0b09">
-<meta name="color-scheme" content="dark light">
-<meta name="description" content="Imparare a programmare nel browser: R, Python, C++, Java, assembly x86 e ARM, senza installare nulla.">
-<title>Ars Programmandi · Scegli il linguaggio</title>
-<link rel="license" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="assets/icon-192.png">
-<script src="assets/recover.js" integrity="sha384-iDCXiIRB8y5tntWjGs0212ZKt2BemSMnwKO/a2dPjqcbH1wg6cA0+PG/zZpbrCtx"></script>
-<script src="assets/guard.js" integrity="sha384-NNX8yWFrkSUz/P5Z1gHMy+qg2RC84uuCX2EbiOLVcYrgVMQ7H5/9TFRDnNslmqUP"></script>
-<script src="assets/theme.js" integrity="sha384-4vsUfm17SZEwgOstH2m81z2/5r8vL5Stv5Av4cL9CqHLjNe9qmFRBPUJuM+AjbtG"></script>
-<script src="assets/entry.js" integrity="sha384-UnfpgAn0qEscqB9EYbSlnR3DHlHNfrwqRVT2RU94uqRLfNcOkv6aWk3hr/f1f+as"></script>
-<link rel="stylesheet" href="assets/fonts.css" integrity="sha384-2fe4Cal4MPdVH6d2bqchMKDV4eU/t0CMkeVirBX6k7rpBObot8IEVi80UyNzCnbP">
-<link rel="stylesheet" href="assets/theme.css" integrity="sha384-nMAQZXvvwK5rtbakgfZcvQc8Qu7AQefyWqIjHrm3r1VPJ6BjvzuW9w9iknzko1t/">
-<link rel="stylesheet" href="assets/entry.css" integrity="sha384-GZ7NXe52sUh4cwIoezkhpe/0PM8I9JXL8KiS9nc7SlyQbC3LD0waSLLxO4QJpxv5">
-<link rel="stylesheet" href="assets/signature.css" integrity="sha384-mclxAVskH3kxN3LUFc3qXBb9FnitghQ9TNwFbUdjIGKaulj7Y4UlccKQTTbZcDTs">
-<script type="module" src="assets/entry.mjs" integrity="sha384-nDF4v5uUBofs+kcCr3KME1BDGH979dlsEduJzDO+cz5lfHELkPfMeY/tj5QSi4Yr"></script>
-<script defer src="assets/background.js" integrity="sha384-ZeYsmdJ/s4ylrTWPE8LwjbAu8uMv5KyM8PrYKFZ5S0ylT9vfGhFrJX7I5vrtbhzU"></script>
+<title>Ars Programmandi ha un nuovo indirizzo</title>
+<link rel="canonical" href="https://marzione00.github.io/Ars_Programmandi/">
+<link rel="stylesheet" href="nuovo-indirizzo.css">
+<script defer src="nuovo-indirizzo.js"></script>
+<noscript><meta http-equiv="refresh" content="0; url=https://marzione00.github.io/Ars_Programmandi/"></noscript>
 </head>
 <body>
-<a class="skip" href="#scelta">Vai alla scelta del linguaggio</a>
-<header class="top">
-  <a class="brand" href="./" aria-current="page"><img src="assets/mark.svg" width="32" height="32" alt=""><span>Ars <strong>Programmandi</strong></span></a>
-  <nav class="languages" aria-label="Laboratori"><a href="lab.html?linguaggio=r">R</a><a href="lab.html?linguaggio=python">Python</a><a href="lab.html?linguaggio=cpp">C++</a><a href="lab.html?linguaggio=java">Java</a><a href="lab.html?linguaggio=assembly">Assembly x86</a><a href="lab.html?linguaggio=arm">Assembly ARM</a></nav>
-  <button type="button" id="theme" class="quiet">Tema chiaro</button>
-</header>
-<main class="page">
-  <div class="opening">
-    <div><h1>Ars <em>Programmandi</em></h1><p class="ask">Quale linguaggio vuoi usare?</p></div>
-    <p class="lead">Ogni laboratorio contiene un editor, lezioni, esercizi ed esempi, e mostra al rallentatore qualunque programma tu scriva: le variabili, le istruzioni, la memoria, il sistema operativo, la scheda madre. I programmi vengono eseguiti sul tuo dispositivo, senza account e senza installare nulla.</p>
-  </div>
-  <p id="again" class="again" hidden><a id="again-link" class="button primary" href="./">Riprendi</a></p>
-  <ol id="scelta" class="choices">
-    <li id="scelta-r">
-      <span class="stand"><svg class="symbol" width="70" height="70" aria-hidden="true"><use href="assets/symbols.svg#tabella"/></svg></span>
-      <div><h2><a href="lab.html?linguaggio=r">R</a></h2><p class="use">Statistica, grafici e analisi dei dati.</p><p>Dati in tabelle, modelli e grafici con poche righe. I notebook R Markdown, i progetti e i pacchetti CRAN stanno nel <a class="aside" href="r.html">banco di analisi</a>.</p></div>
-      <figure><figcaption class="sr-only">La media di tre misure in R</figcaption><pre><code>misure &lt;- c(12.1, 11.8, 12.4)
-mean(misure)</code></pre></figure>
-    </li>
-    <li id="scelta-python">
-      <span class="stand"><svg class="symbol" width="70" height="70" aria-hidden="true"><use href="assets/symbols.svg#terminale"/></svg></span>
-      <div><h2><a href="lab.html?linguaggio=python">Python</a></h2><p class="use">Primi programmi, calcolo e dati.</p><p>Sintassi essenziale e console interattiva: adatto a chi comincia. Comprende NumPy.</p></div>
-      <figure><figcaption class="sr-only">La media di tre misure in Python</figcaption><pre><code>misure = [12.1, 11.8, 12.4]
-print(sum(misure) / len(misure))</code></pre></figure>
-    </li>
-    <li id="scelta-cpp">
-      <span class="stand"><svg class="symbol" width="70" height="70" aria-hidden="true"><use href="assets/symbols.svg#memory"/></svg></span>
-      <div><h2><a href="lab.html?linguaggio=cpp">C++</a></h2><p class="use">Programmi veloci, memoria e strutture dati.</p><p>Tipi dichiarati e memoria sotto controllo. Il compilatore esamina il programma prima di eseguirlo.</p></div>
-      <figure><figcaption class="sr-only">La media di tre misure in C++</figcaption><pre><code>std::vector&lt;double&gt; misure{12.1, 11.8, 12.4};
-double somma = 0;
-for (double m : misure) somma += m;
-std::cout &lt;&lt; somma / misure.size();</code></pre></figure>
-    </li>
-    <li id="scelta-java">
-      <span class="stand"><svg class="symbol" width="70" height="70" aria-hidden="true"><use href="assets/symbols.svg#strati"/></svg></span>
-      <div><h2><a href="lab.html?linguaggio=java">Java</a></h2><p class="use">Programmazione a oggetti.</p><p>Classi, interfacce ed eccezioni, con i controlli della macchina virtuale durante l’esecuzione.</p></div>
-      <figure><figcaption class="sr-only">La media di tre misure in Java</figcaption><pre><code>double[] misure = {12.1, 11.8, 12.4};
-double somma = 0;
-for (double m : misure) somma += m;
-System.out.println(somma / misure.length);</code></pre></figure>
-    </li>
-    <li id="scelta-assembly">
-      <span class="stand"><svg class="symbol" width="70" height="70" aria-hidden="true"><use href="assets/symbols.svg#cpu"/></svg></span>
-      <div><h2><a href="lab.html?linguaggio=assembly">Assembly x86</a></h2><p class="use">Come lavora il processore.</p><p>Il programma si segue al rallentatore in un disegno di RAM, CPU e schermo, un’istruzione alla volta, avanti e indietro, fino alla scheda madre che si accende intorno.</p></div>
-      <figure><figcaption class="sr-only">La media di tre misure intere in assembly</figcaption><pre><code>mov rax, [misure]        ; 121, 118, 124 decimi
-add rax, [misure + 8]
-add rax, [misure + 16]
-cqo
-mov rcx, 3
-idiv rcx                 ; il quoziente è in rax</code></pre></figure>
-    </li>
-    <li id="scelta-arm">
-      <span class="stand"><svg class="symbol" width="70" height="70" aria-hidden="true"><use href="assets/symbols.svg#alu"/></svg></span>
-      <div><h2><a href="lab.html?linguaggio=arm">Assembly ARM</a></h2><p class="use">Il processore di telefoni e tablet.</p><p>L’altra grande famiglia di processori: istruzioni tutte della stessa lunghezza, molti registri, calcoli soltanto fra registri. Lo stesso disegno permette il confronto con x86.</p></div>
-      <figure><figcaption class="sr-only">La media di tre misure intere in assembly ARM</figcaption><pre><code>ldp x1, x2, [x0]         // 121, 118, 124 decimi
-ldr x3, [x0, #16]
-add x1, x1, x2
-add x1, x1, x3
-mov x4, #3
-sdiv x0, x1, x4          // il quoziente è in x0</code></pre></figure>
-    </li>
-  </ol>
-  <p class="note samples">I riquadri mostrano lo stesso calcolo, la media di tre misure, nei sei linguaggi. Per C++, Java e assembly sono riportate soltanto le righe centrali del programma.</p>
-  <section class="machine-path" aria-labelledby="calcolatore"><span class="stand"><svg class="symbol" width="70" height="70" aria-hidden="true"><use href="assets/symbols.svg#lente"/></svg></span><div><h2 id="calcolatore">Come funziona un calcolatore</h2><p>Ventuno lezioni comuni ai sei laboratori, con esempi nel linguaggio scelto. Dalle porte logiche alla ALU e al ciclo del processore; dai numeri in bit alla memoria virtuale e alla cache; dal sorgente all’eseguibile; poi il sistema operativo, i processi, l’avvio della macchina e la rete. Infine l’interno del calcolatore: scheda madre, RAM, disco, schermo, corrente e calore.</p></div></section>
-  <section class="machine-path" aria-labelledby="sicurezza"><span class="stand"><svg class="symbol" width="70" height="70" aria-hidden="true"><use href="assets/symbols.svg#gate"/></svg></span><div><h2 id="sicurezza">Scrivere codice sicuro</h2><p>Otto lezioni sugli errori che aprono un programma a chi lo attacca, e su come si correggono: dati non controllati, scritture oltre un array, numeri che traboccano, iniezioni, password, numeri casuali e cifratura, corse critiche, messaggi di errore.</p></div></section>
-  <section class="machine-path" aria-labelledby="esempi"><span class="stand"><svg class="symbol" width="70" height="70" aria-hidden="true"><use href="assets/symbols.svg#file"/></svg></span><div><h2 id="esempi">Raccolta di esempi</h2><p>653 programmi divisi per tema: 163 in Python, 141 in R, 107 in C++, 98 in Java, 72 in assembly x86 e 72 in assembly ARM. Ciascuno dice all’inizio che cosa fa e spiega ogni riga; i più lunghi vanno dal problema al risultato. Si cercano con una parola e si aprono nell’editor.</p></div></section>
-  <p class="note">Il lavoro resta in questo browser, separato per ciascun linguaggio.</p>
+<main>
+<h1>Ars Programmandi</h1>
+<p>Il sito ha un nuovo indirizzo. I lavori salvati in questo browser si ritrovano lì.</p>
+<p><a id="nuovo" href="https://marzione00.github.io/Ars_Programmandi/">Vai al nuovo indirizzo</a></p>
+<p lang="en">The site has a new address. The work saved in this browser is found there.</p>
 </main>
-<footer class="signature"><div><p><strong>Marzio De Corato</strong> · Licenza <a rel="license" href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.it">CC BY-NC-SA 4.0</a></p><nav aria-label="Informazioni sul sito"><a href="crediti.html">Licenza e crediti</a><a href="https://github.com/marzione00/R_Lab/blob/main/PRIVACY.md">Dati e riservatezza</a><a href="https://github.com/marzione00/R_Lab/blob/main/SECURITY.md">Sicurezza</a><a href="https://github.com/marzione00/R_Lab">Codice del sito</a></nav></div></footer>
-<noscript><p class="notice">I laboratori eseguono i programmi nel browser e richiedono JavaScript.</p></noscript>
 </body>
 </html>
